@@ -10,7 +10,7 @@ import threading
 import time
 from ctypes import wintypes
 
-from owlback.server import ROOT
+from owlback.config import ROOT
 
 ICON = os.path.join(ROOT, 'branding', 'kit', 'icons', 'owlback.ico')
 WINDOW_CLASS, TITLE = 'Chrome_WidgetWin_1', 'Owlback'

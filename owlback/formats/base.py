@@ -1,0 +1,287 @@
+"""What every recording format has in common.
+
+A format only explains how to find and read its frames (FrameSource). Seeking,
+timing and splitting into segments are the same for all of them.
+"""
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+
+from owlback import h264
+
+SEGMENT_SECONDS = 20.0
+MAX_SEGMENT_BYTES = 48 << 20
+GAP_SECONDS = 2.0               # clock jump that counts as a hole in the recording
+LAST_FRAME_SECONDS = 0.1        # duration given to a frame with nothing after it
+SEARCH_CHUNK = 256 << 10
+SPS_SEARCH_BYTES = 512          # the SPS is at the very beginning of a key frame
+
+
+class RecordingError(Exception):
+    """A problem to show to the user."""
+
+
+class NoVideoError(RecordingError):
+    """There is nothing to play from this point to the end."""
+
+
+@dataclass(eq=False)
+class Recording(ABC):
+    """One camera over one continuous period."""
+    channel: int
+    start: float
+    end: float
+    id: int = field(default=-1, init=False)
+
+    @property
+    @abstractmethod
+    def size(self):
+        """Size in bytes, which may be an estimate."""
+
+    @abstractmethod
+    def open(self):
+        """The FrameSource to read it, to be used in a `with`."""
+
+
+@dataclass(slots=True)
+class Frame:
+    """Position and times of a frame in the file."""
+    position: int
+    end: int                    # position of the next frame
+    payload_position: int
+    payload_size: int
+    is_video: bool
+    is_key: bool
+    date: int                   # whole seconds
+    counter: int                # milliseconds, with no relation to the date
+
+
+@dataclass(slots=True)
+class VideoFrame:
+    time: float
+    data: bytes                 # NAL units, each with its length before it
+    is_key: bool
+
+
+@dataclass(slots=True)
+class Segment:
+    """Frames of a continuous stretch, each with its precise time."""
+    frames: list
+    start: float
+    end: float
+    next_position: int          # -1 at the end of the recording
+    has_gap: bool               # the next segment does not continue this one
+    sps: bytes
+    pps: bytes
+    width: int
+    height: int
+
+
+class FrameSource(ABC):
+    """An open recording. Positions are byte offsets in `stream`."""
+
+    KEY_SIGNATURE = b''         # bytes that start a key frame
+
+    def __init__(self, stream, size):
+        self.stream, self.size = stream, size
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.stream.close()
+
+    @abstractmethod
+    def frame_at(self, position):
+        """The Frame that starts here, or None if there is no valid one."""
+
+    @abstractmethod
+    def is_intact(self, frame):
+        """Is this really a frame, and not bytes that look like one?"""
+
+    @abstractmethod
+    def elapsed(self, previous, frame):
+        """Seconds between two frames, according to the recorder."""
+
+    @abstractmethod
+    def picture_size(self, key_frame):
+        """(width, height). Raises RecordingError if the codec is not supported."""
+
+    def read_at(self, position, size):
+        self.stream.seek(position)
+        return self.stream.read(size)
+
+    def payload(self, frame, limit=None):
+        size = frame.payload_size if limit is None else min(limit, frame.payload_size)
+        return self.read_at(frame.payload_position, size)
+
+    def find_key(self, position, limit=None):
+        """First valid key frame between position and limit, or None."""
+        limit = self.size if limit is None else min(limit, self.size)
+        tail = b''
+        while position < limit:
+            chunk = self.read_at(position, SEARCH_CHUNK)
+            if not chunk:
+                return None
+            data, base = tail + chunk, position - len(tail)
+            i = data.find(self.KEY_SIGNATURE)
+            while i >= 0:
+                if base + i >= limit:
+                    return None
+                frame = self.frame_at(base + i)
+                if frame and self.is_intact(frame):
+                    return frame
+                i = data.find(self.KEY_SIGNATURE, i + 1)
+            tail = data[1 - len(self.KEY_SIGNATURE):]
+            position += len(chunk)
+        return None
+
+    def locate(self, time):
+        """Position of a key frame at least 1 s before `time` (or the first one)."""
+        first = self.find_key(0)
+        if not first:
+            raise NoVideoError('Nenhum quadro de vídeo encontrado')
+        wanted = int(time) - 1
+        if first.date >= wanted:
+            return first.position
+        low, high = first.position, self.size
+        while high - low > SEARCH_CHUNK:
+            middle = (low + high) // 2
+            key = self.find_key(middle, high)
+            if key and key.date <= wanted:
+                low = key.position
+            else:
+                high = middle
+        while True:             # one by one inside the last stretch
+            key = self.find_key(low + 1)
+            if not key or key.date > wanted:
+                return low
+            low = key.position
+
+    def read_segment(self, position, wanted=None, continues_at=None, seconds=SEGMENT_SECONDS, keys_only=False):
+        """Read from the key frame at `position` until about `seconds` past the useful start.
+
+        wanted: drop the pictures that are not needed to show this time.
+        continues_at: exact time of the first frame, when continuing the previous segment.
+        keys_only: for high speeds.
+
+        Stretches without readable video are skipped.
+        """
+        while True:
+            reader = SegmentReader(self, wanted, continues_at, seconds, keys_only)
+            segment = reader.read(position)
+            if segment:
+                return segment
+            if reader.next_position < 0:
+                raise NoVideoError('Trecho sem vídeo legível')
+            position, continues_at = reader.next_position, None
+
+    def read_at_time(self, time, **options):
+        return self.read_segment(self.locate(time), time, **options)
+
+
+class SegmentReader:
+    """Builds one Segment, frame by frame."""
+
+    def __init__(self, source, wanted, continues_at, seconds, keys_only):
+        self.source, self.wanted, self.continues_at = source, wanted, continues_at
+        self.seconds, self.keys_only = seconds, keys_only
+        self.frames, self.bytes = [], 0
+        self.sps = self.pps = self.picture_size = None
+        self.time = 0.0             # of the last frame, counted from the first one
+        self.previous = None
+        self.first_date = None
+        self.origin = None          # time of the first frame: the largest (date - time) is
+                                    # the moment when the recorder's second ticked over
+        self.next_position, self.has_gap = -1, False
+
+    def read(self, position):
+        """The Segment, or None if there was no readable video."""
+        while position is not None:
+            position = self.step(position)
+        return self.build() if self.frames and self.sps and self.pps else None
+
+    def step(self, position):
+        """Read the frame at `position`. Returns where to go on, or None to stop."""
+        frame = self.source.frame_at(position)
+        if not frame:
+            return self.skip_damage(position)
+        if not frame.is_video or not (self.previous or frame.is_key):
+            return frame.end
+        elapsed = self.source.elapsed(self.previous, frame) if self.previous else 0.0
+        if not 0 <= elapsed <= GAP_SECONDS:
+            return self.stop_at_gap(frame)
+        time = self.time + elapsed
+        if frame.is_key and self.frames and self.is_complete(frame, time):
+            self.time, self.next_position = time, frame.position
+            return None
+        self.advance(frame, time)
+        if frame.is_key or not self.keys_only:
+            self.add(frame)
+        return frame.end
+
+    def skip_damage(self, position):
+        key = self.source.find_key(position + 1)
+        if not key:
+            return None
+        if not self.frames:
+            return key.position
+        self.next_position, self.has_gap = key.position, True
+        return None
+
+    def stop_at_gap(self, frame):
+        key = frame if frame.is_key else self.source.find_key(frame.position)
+        self.next_position, self.has_gap = key.position if key else -1, True
+
+    def is_complete(self, key, time):
+        """Should the segment end before this key frame?"""
+        if time >= self.target_seconds() or self.bytes > MAX_SEGMENT_BYTES:
+            return True
+        sps = h264.find_sps(self.source.payload(key, SPS_SEARCH_BYTES))
+        return bool(sps and self.sps and sps != self.sps)      # the picture format changed
+
+    def target_seconds(self):
+        if self.wanted is None:
+            return self.seconds
+        start = self.first_date if self.continues_at is None else self.continues_at
+        return max(self.wanted - start, 0) + self.seconds
+
+    def advance(self, frame, time):
+        if self.previous is None:
+            self.first_date = frame.date
+        self.time, self.previous = time, frame
+        origin = frame.date - time
+        self.origin = origin if self.origin is None else max(self.origin, origin)
+
+    def add(self, frame):
+        if frame.is_key and self.picture_size is None:
+            self.picture_size = self.source.picture_size(frame)
+        data = bytearray()
+        for nal in h264.split_nals(self.source.payload(frame)):
+            kind = h264.nal_type(nal)
+            if kind == h264.SPS:
+                self.sps = self.sps or nal
+            elif kind == h264.PPS:
+                self.pps = self.pps or nal
+            elif kind != h264.ACCESS_UNIT_DELIMITER:
+                data += h264.with_length(nal)
+        if data:
+            self.frames.append(VideoFrame(self.time, bytes(data), frame.is_key))
+            self.bytes += len(data)
+
+    def build(self):
+        origin, end = self.origin, self.time
+        if self.continues_at is not None and abs(self.continues_at - origin) < 1.5:
+            origin = self.continues_at
+        if self.next_position < 0 or self.has_gap:
+            end += LAST_FRAME_SECONDS
+        for frame in self.frames:
+            frame.time += origin
+        frames = self.frames[self.first_useful():]
+        return Segment(frames, frames[0].time, origin + end, self.next_position, self.has_gap,
+                       self.sps, self.pps, *self.picture_size)
+
+    def first_useful(self):
+        """Index of the last key frame up to the wanted time."""
+        if self.wanted is None:
+            return 0
+        return max((i for i, f in enumerate(self.frames) if f.is_key and f.time <= self.wanted), default=0)

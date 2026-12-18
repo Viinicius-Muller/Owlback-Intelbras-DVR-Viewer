@@ -1,0 +1,80 @@
+// Starts every part of the page and connects the buttons and the keyboard.
+import {address} from './api.js';
+import {$} from './dom.js';
+import {startDownload} from './download.js';
+import {startExport} from './export.js';
+import {startFilters} from './filters.js';
+import {startGoTo} from './goto.js';
+import {loadInitialFolder, startLibrary} from './library.js';
+import {startList} from './list.js';
+import {closeVideos, openNeighbour, setSolo, setSpeed, startPlayer, step, togglePlaying} from './player.js';
+import {state} from './state.js';
+
+const STEP = 10;                        // seconds
+
+function toggleFullScreen() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen();
+}
+
+$('play').onclick = togglePlaying;
+$('stop').onclick = closeVideos;
+$('back').onclick = () => step(-STEP);
+$('fwd').onclick = () => step(STEP);
+$('prev').onclick = () => openNeighbour(-1);
+$('next').onclick = () => openNeighbour(1);
+$('speed').onchange = event => setSpeed(+event.target.value);
+$('grid').onclick = () => setSolo(null);
+$('full').onclick = toggleFullScreen;
+for (const button of document.querySelectorAll('[data-close]')) {
+  button.onclick = () => button.closest('dialog').close();
+}
+
+/* ------------------------------------------------------------ keyboard */
+
+const SHORTCUTS = {
+  ' ': togglePlaying,
+  arrowleft: () => step(-STEP),
+  arrowright: () => step(STEP),
+  f: toggleFullScreen,
+  0: () => setSolo(null),
+  escape: () => $('fdrop').open = false,
+};
+
+function cameraShortcut(key) {
+  const tile = state.tiles.find(tile => String(tile.channel) === key && state.filters.cameras.has(tile.channel));
+  return tile && (() => setSolo(tile.channel));
+}
+
+document.addEventListener('keydown', event => {
+  if (event.ctrlKey || event.altKey || event.metaKey || document.querySelector('dialog[open]')) return;
+  if (/^(INPUT|SELECT)$/.test(event.target.tagName)) return;
+  if (event.key === ' ' && event.target.closest('button,summary')) return;
+  const key = event.key.toLowerCase(), action = SHORTCUTS[key] ?? cameraShortcut(key);
+  if (!action) return;
+  action();
+  if (key !== 'escape') event.preventDefault();
+});
+
+// After using the mouse, space and arrows control the video again.
+let isUsingMouse = false;
+document.addEventListener('pointerdown', () => isUsingMouse = true, true);
+document.addEventListener('keydown', () => isUsingMouse = false, true);
+document.addEventListener('click', event => {
+  if (event.detail && event.target.closest('button') && !event.target.closest('dialog')) document.activeElement?.blur();
+});
+$('filters').addEventListener('click', event => {
+  if (isUsingMouse && event.target.closest('label.chk,summary')) setTimeout(() => document.activeElement?.blur());
+});
+
+/* ------------------------------------------------------------ start */
+
+startPlayer();
+startList();
+startFilters();
+startGoTo();
+startExport();
+startDownload();
+startLibrary();
+new EventSource(address('alive'));      // the server stops when this connection ends
+if (new URLSearchParams(location.search).has('load')) loadInitialFolder();

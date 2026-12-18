@@ -1,0 +1,390 @@
+"""Saving recordings: a clip as MP4, or whole recordings as .dav or .mp4."""
+import math
+import os
+import secrets
+import shutil
+import threading
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+
+from owlback.ffmpeg import partial_path, require_ffmpeg, save_clips
+from owlback.formats.base import NoVideoError, RecordingError, Segment
+from owlback.timestamps import format_stamp
+
+NOTICEABLE_GAP = 2              # seconds missing before the user is told
+RESERVED_SPACE = 256 << 20      # always left free on the disk
+DISK_FULL = 64 << 20
+COPY_CHUNK = 4 << 20
+COMPARED_BYTES = 1 << 16
+MP4_SEARCH, MP4_SEARCH_CHUNK = 8 << 20, 1 << 20
+MAX_FAILURES_IN_A_ROW = 3
+
+
+@dataclass
+class Clip:
+    """Frames of a segment that are inside the chosen range."""
+    frames: list
+    end: float
+    segment: Segment
+
+    @property
+    def start(self):
+        return self.frames[0].time
+
+
+class ClipReader:
+    """Iterates over the clips of the range [start, end] of one camera, across its recordings."""
+
+    def __init__(self, recordings, start=-math.inf, end=math.inf):
+        self.recordings = sorted(recordings, key=lambda r: r.start)
+        self.start, self.end = start, end
+        self.done = start           # everything before this was already read
+        self.unreadable = 0         # recordings with no readable video from some point to the end
+
+    def __iter__(self):
+        for recording in self.recordings:
+            if self.done >= self.end:
+                return
+            if recording.end > self.done and recording.start < self.end:
+                yield from self.read(recording)
+
+    def read(self, recording):
+        try:
+            with recording.open() as source:
+                yield from self.clips(recording, source)
+        except NoVideoError:
+            self.unreadable += 1    # what was already read is kept
+
+    def clips(self, recording, source):
+        wanted = self.done if self.done > recording.start + 1 else None
+        position, continues_at = source.locate(wanted) if wanted is not None else 0, None
+        while position >= 0:
+            segment = source.read_segment(position, wanted, continues_at)
+            position, continues_at, wanted = segment.next_position, None if segment.has_gap else segment.end, None
+            frames = [frame for frame in segment.frames if frame.time < self.end]
+            if not frames:
+                return
+            end = max(min(segment.end, self.end), frames[-1].time + 0.001)
+            yield Clip(frames, end, segment)
+            self.done = max(self.done, end)
+            if segment.end >= self.end:
+                return
+
+
+class Job(ABC):
+    """Work done in the background, followed by the page through status()."""
+
+    def __init__(self, folder):
+        self.folder = folder
+        self.state, self.progress, self.error, self.cancelled = 'running', 0.0, '', False
+        self.thread = threading.Thread(target=self.run, daemon=True)
+
+    @abstractmethod
+    def work(self):
+        """Do it, checking self.cancelled often."""
+
+    def check(self):
+        """Raise RecordingError if it cannot start."""
+
+    def start(self):
+        self.thread.start()
+
+    def is_running(self):
+        return self.thread.is_alive()
+
+    def cancel(self):
+        self.cancelled = True
+
+    def run(self):
+        try:
+            self.work()
+            self.state = 'cancelled' if self.cancelled else 'done'
+        except Exception as e:
+            self.error, self.state = str(e) or type(e).__name__, 'error'
+
+    def status(self):
+        return {'state': self.state, 'progress': self.progress, 'error': self.error}
+
+
+class Export(Job):
+    """Save the range [start, end] as one MP4 for each camera."""
+
+    def __init__(self, cameras, start, end, folder):
+        super().__init__(folder)
+        self.cameras, self.start_time, self.end_time = cameras, start, end     # channel -> recordings
+        self.outputs, self.warnings = [], []
+
+    def status(self):
+        return {**super().status(), 'outputs': self.outputs, 'warnings': self.warnings}
+
+    def work(self):
+        for i, channel in enumerate(sorted(self.cameras)):
+            if self.cancelled:
+                return
+            self.export_camera(channel, i)
+        if self.cancelled:
+            return
+        if not self.outputs:
+            raise RecordingError('Não há gravação neste intervalo')
+        self.progress = 1.0
+
+    def free_path(self, channel):
+        base = os.path.join(self.folder, f"Canal{channel}_{format_stamp(self.start_time, '%Y%m%d_%H%M%S')}"
+                                         f"_a_{format_stamp(self.end_time, '%Y%m%d_%H%M%S')}")
+        return next(path for path in numbered_paths(base, '.mp4') if not os.path.exists(path))
+
+    def export_camera(self, channel, index):
+        clips, written, files = ClipReader(self.cameras[channel], self.start_time, self.end_time), 0.0, 0
+
+        def keep(partial):
+            nonlocal files
+            final = self.free_path(channel)
+            os.rename(partial, final)       # on Windows this fails if the target exists
+            self.outputs.append(final)
+            files += 1
+
+        def advance(clip):
+            nonlocal written
+            written += clip.end - max(clip.start, self.start_time)
+            part = (clip.end - self.start_time) / (self.end_time - self.start_time)
+            self.progress = (index + min(1, max(0, part))) / len(self.cameras)
+        try:
+            save_clips(clips, lambda: os.path.splitext(self.free_path(channel))[0], keep, advance,
+                       lambda: self.cancelled)
+        except OSError as e:
+            raise RecordingError(f'Falha ao exportar para {self.folder}: {e}')
+        if not self.cancelled:
+            self.warn(channel, files, self.end_time - self.start_time - written, clips.unreadable)
+
+    def warn(self, channel, files, missing, unreadable):
+        if unreadable:
+            self.warnings.append(f'Câmera {channel}: há um trecho ilegível, que ficou de fora')
+        if not files:
+            self.warnings.append(f'Câmera {channel}: sem gravação no intervalo')
+            return
+        if files > 1:
+            self.warnings.append(f'Câmera {channel}: a resolução muda no intervalo, por isso foram salvos '
+                                 f'{files} arquivos em sequência')
+        if missing > NOTICEABLE_GAP:
+            self.warnings.append(f'Câmera {channel}: {round(missing)} s sem gravação foram omitidos')
+
+
+def numbered_paths(base, extension):
+    """base.ext, base (2).ext, base (3).ext..."""
+    yield base + extension
+    n = 2
+    while True:
+        yield f'{base} ({n}){extension}'
+        n += 1
+
+
+def format_size(n):
+    return (f'{n / (1 << 30):.1f} GB' if n >= 1 << 30 else f'{n / (1 << 20):.0f} MB').replace('.', ',')
+
+
+def contains_near_start(f, data):
+    """Is `data` in the first megabytes of the file?"""
+    read = b''
+    while len(read) < MP4_SEARCH:
+        chunk = f.read(MP4_SEARCH_CHUNK)
+        if not chunk:
+            return False
+        overlap = max(0, len(read) - len(data))
+        read += chunk
+        if read.find(data, overlap) >= 0:
+            return True
+    return False
+
+
+@dataclass
+class DownloadItem:
+    recording: object
+    path: str
+    size: int
+
+
+class Download(Job):
+    """Save whole recordings, as .dav (identical copy) or .mp4."""
+
+    def __init__(self, library, recordings, file_format, folder):
+        super().__init__(folder)
+        self.library, self.extension = library, '.' + file_format
+        self.items, taken = [], set()
+        for recording in sorted(recordings, key=lambda r: (r.start, r.channel)):
+            path = self.choose_path(recording, taken)
+            taken.add(path.lower())
+            self.items.append(DownloadItem(recording, path, recording.size))
+        self.pending = [item for item in self.items if not os.path.exists(item.path)]
+        self.skipped = len(self.items) - len(self.pending)
+        self.total_bytes = sum(item.size for item in self.pending)
+        self.bytes = self.processed = self.saved = self.with_gaps = 0
+        self.failures, self.folders = [], []
+
+    @property
+    def is_copy(self):
+        return self.extension == '.dav'
+
+    # ------------------------------------------------ where each recording goes
+
+    def choose_path(self, recording, taken):
+        name = self.library.base_name(recording)
+        if self.is_copy and self.library.copies_are_files:
+            name = os.path.splitext(os.path.basename(recording.path))[0]
+        path = self.first_path_for(recording, name, taken)
+        if not os.path.exists(path):
+            for former in self.library.former_paths(recording, name):
+                old = self.first_path_for(recording, former, taken)
+                if os.path.exists(old):
+                    return old
+        return path
+
+    def first_path_for(self, recording, name, taken):
+        """First path that is free or already holds this recording."""
+        return next(path for path in numbered_paths(os.path.join(self.folder, name), self.extension)
+                    if path.lower() not in taken and (not os.path.exists(path) or self.is_same(recording, path)))
+
+    def is_same(self, recording, path):
+        """Different vehicles produce the same names, so compare the beginning of the video."""
+        if self.is_copy and self.library.copies_are_files and os.path.getsize(path) != recording.size:
+            return False
+        info, known = os.stat(path), self.library.known_copies
+        key = recording.id, path, info.st_mtime_ns, info.st_size
+        if key not in known:
+            known[key] = self.starts_the_same(recording, path)
+        return known[key]
+
+    def starts_the_same(self, recording, path):
+        with recording.open() as source, open(path, 'rb') as existing:
+            if self.is_copy:
+                return source.read_at(0, COMPARED_BYTES) == existing.read(COMPARED_BYTES)
+            return contains_near_start(existing, source.read_segment(0, seconds=1).frames[0].data)
+
+    # ------------------------------------------------ before starting
+
+    def estimate(self):
+        return {'count': len(self.items), 'have': self.skipped, 'bytes': self.total_bytes,
+                'free': max(0, shutil.disk_usage(self.folder).free - RESERVED_SPACE)}
+
+    def check(self):
+        if not self.items:
+            raise RecordingError('Escolha pelo menos um dia e uma câmera com gravação')
+        if self.is_copy and self.is_inside_library():
+            raise RecordingError('O destino fica dentro da pasta aberta no leitor, e as cópias apareceriam repetidas '
+                                 'na lista. Escolha outra pasta em “Alterar”.')
+        free = self.estimate()['free']
+        if self.total_bytes > free:
+            raise RecordingError(f'Não cabe no disco: são {format_size(self.total_bytes)} e há {format_size(free)} '
+                                 'livres. Escolha menos dias ou outra pasta.')
+        if not self.is_copy:
+            require_ffmpeg()
+
+    def is_inside_library(self):
+        if not os.path.isdir(self.library.folder):
+            return False
+        library = os.path.join(os.path.realpath(self.library.folder), '').lower()
+        return any(os.path.realpath(item.path).lower().startswith(library) for item in self.items)
+
+    # ------------------------------------------------ saving
+
+    def status(self):
+        return {**super().status(), 'count': self.processed, 'todo': len(self.pending), 'skipped': self.skipped,
+                'saved': self.saved, 'bytes': min(self.bytes, self.total_bytes), 'total': self.total_bytes,
+                'failed': self.failures, 'folders': self.folders, 'holes': self.with_gaps}
+
+    def work(self):
+        failures_in_a_row = 0
+        for item in self.pending:
+            start = self.bytes
+            try:
+                self.save(item)
+                failures_in_a_row = 0
+            except (RecordingError, OSError) as e:
+                self.failures.append(f'{os.path.basename(item.path)}: {e}')
+                if self.is_disk_full():
+                    raise RecordingError('O disco de destino ficou cheio. O que já foi baixado está salvo.')
+                was_io = isinstance(e, OSError) or isinstance(e.__context__, OSError)
+                failures_in_a_row = failures_in_a_row + 1 if was_io else 0
+                if failures_in_a_row == MAX_FAILURES_IN_A_ROW:
+                    raise RecordingError('Três gravações seguidas falharam, por isso o download parou. Verifique se '
+                                         'o cartão e o disco de destino continuam conectados.')
+            if self.cancelled:
+                return
+            self.processed += 1
+            self.advance(start + item.size)
+
+    def save(self, item):
+        folder = os.path.dirname(item.path)
+        os.makedirs(folder, exist_ok=True)
+        (self.copy if self.is_copy else self.convert)(item)
+        if self.cancelled:
+            return
+        self.saved += 1
+        if folder not in self.folders:
+            self.folders.append(folder)
+
+    def is_disk_full(self):
+        try:
+            return shutil.disk_usage(self.folder).free < DISK_FULL
+        except OSError:
+            return False
+
+    def advance(self, done):
+        self.bytes = done
+        self.progress = min(1, done / (self.total_bytes or 1))
+
+    def copy(self, item):
+        partial, before, copied = partial_path(item.path), self.bytes, 0
+        try:
+            with item.recording.open() as source, open(partial, 'xb') as out:
+                while not self.cancelled:
+                    data = source.stream.read(min(COPY_CHUNK, source.size - copied))
+                    if not data:
+                        break
+                    out.write(data)
+                    copied += len(data)
+                    self.advance(before + copied)
+            if self.cancelled:
+                return
+            if copied != source.size:
+                raise OSError('a leitura terminou antes do fim do arquivo')
+            os.rename(partial, item.path)
+        finally:
+            if os.path.exists(partial):
+                os.remove(partial)
+
+    def convert(self, item):
+        recording, before = item.recording, self.bytes
+        clips, partials = ClipReader([recording]), []
+        first = last = None
+        written = 0.0
+
+        def advance(clip):
+            nonlocal first, last, written
+            first, last = clip.start if first is None else first, clip.end
+            written += clip.end - clip.start
+            part = (clip.end - recording.start) / (recording.end - recording.start)
+            self.advance(before + item.size * min(1, max(0, part)))
+        try:
+            save_clips(clips, lambda: os.path.splitext(item.path)[0], partials.append, advance,
+                       lambda: self.cancelled)
+            if self.cancelled:
+                return
+            if not partials:
+                raise RecordingError('sem vídeo legível')
+            rename_parts(partials, item.path)
+            self.with_gaps += bool(clips.unreadable or last - first - written > NOTICEABLE_GAP)
+        finally:
+            for partial in partials:
+                if os.path.exists(partial):
+                    os.remove(partial)
+
+
+def rename_parts(partials, path):
+    """Give the final names. The main one goes last: it only exists if everything finished."""
+    base, extension = os.path.splitext(path)
+    for number in range(len(partials), 1, -1):
+        name = f'{base}_parte{number}{extension}'
+        if os.path.exists(name):
+            name = f'{base}_parte{number}_{secrets.token_hex(2)}{extension}'
+        os.rename(partials[number - 1], name)
+    os.rename(partials[0], path)
