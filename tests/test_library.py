@@ -1,0 +1,68 @@
+import os
+from unittest import mock
+
+from owlback.library import EMPTY, MAX_LISTED, UNKNOWN, UNREADABLE, FolderLibrary
+from support import FolderTestCase
+from synthetic import START, Video
+
+
+class FolderLibraryTest(FolderTestCase):
+    def touch(self, name, data=b''):
+        path = os.path.join(self.source, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'wb') as f:
+            f.write(data)
+
+    def test_groups_cameras_by_time(self):
+        for start in (START + 60, START):
+            for channel in (2, 1):
+                Video(start, 30, channel).save(os.path.join(self.source, str(channel)))
+        library = FolderLibrary(self.source)
+        self.assertEqual([(r.id, r.start - START, r.channel) for r in library.recordings],
+                         [(0, 0, 1), (1, 0, 2), (2, 60, 1), (3, 60, 2)])
+        self.assertEqual([(s.start - START, sorted(s.cameras)) for s in library.slots()], [(0, [1, 2]), (60, [1, 2])])
+        self.assertEqual(library.recordings[0].size, os.path.getsize(library.recordings[0].path))
+
+    def test_same_camera_twice_goes_to_two_slots(self):
+        Video().save(os.path.join(self.source, 'a'))
+        Video().save(os.path.join(self.source, 'b'))
+        self.assertEqual([len(s.cameras) for s in FolderLibrary(self.source).slots()], [1, 1])
+
+    def test_other_names_are_read_from_the_content(self):
+        Video(channel=4).save(self.source, 'renamed.DAV')
+        recording, = FolderLibrary(self.source).recordings
+        self.assertEqual((recording.channel, recording.start), (4, START))
+
+    def test_unsupported_files_have_a_reason(self):
+        self.touch(Video().file_name())
+        self.touch('0001.dav', b'x' * 100)
+        self.touch('sub/a.264', b'x')
+        self.touch('notes.txt', b'x')
+        library = FolderLibrary(self.source)
+        self.assertEqual(library.recordings, [])
+        self.assertEqual(library.unsupported[EMPTY], [Video().file_name()])
+        self.assertEqual(library.unsupported[UNKNOWN], ['0001.dav'])
+        self.assertEqual([g['paths'] for g in library.to_json()['unsupported'] if '.264' in g['reason']],
+                         [[os.path.join('sub', 'a.264')]])
+
+    def test_unreadable_file_does_not_stop_the_scan(self):
+        self.touch('a.dav', b'x')
+        with mock.patch('owlback.formats.dhav.describe_content', side_effect=OSError):
+            self.assertEqual(list(FolderLibrary(self.source).unsupported), [UNREADABLE])
+
+    def test_long_lists_are_cut(self):
+        for i in range(MAX_LISTED + 5):
+            self.touch(f'{i}.264', b'x')
+        group, = FolderLibrary(self.source).to_json()['unsupported']
+        self.assertEqual((group['count'], len(group['paths'])), (MAX_LISTED + 5, MAX_LISTED))
+
+    def test_names(self):
+        folder = os.path.join(self.source, 'ABC-1D23', 'March')
+        Video().save(folder)
+        Video(START + 60).save(folder, 'x.dav')
+        library = FolderLibrary(self.source)
+        self.assertEqual([library.base_name(r) for r in library.recordings],
+                         ['Canal1_Regular_20260310080000_20260310080030',
+                          'Canal1_ABC-1D23_20260310080100_20260310080129'])
+        self.assertEqual(library.former_paths(library.recordings[0], 'n'),
+                         [os.path.join('ABC-1D23', '2026-03-10', 'n')])

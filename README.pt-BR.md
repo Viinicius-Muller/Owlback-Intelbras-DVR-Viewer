@@ -114,14 +114,12 @@ A pasta é opcional. O Owlback encerra sozinho pouco depois que a janela é fech
 |---|---|
 | "ffmpeg não encontrado" | Instale o ffmpeg como descrito acima ou baixe em `.dav` |
 | O cartão não é encontrado | Reconecte e tente de novo; clique em Cancelar se o Windows pedir para formatar |
-| A pasta não mostra gravações | Confira se ela tem arquivos `.dav`; os `.264` são ignorados |
+| A pasta não mostra gravações | Confira se ela tem arquivos `.dav`. Os que não podem ser abertos aparecem em “Outros”, com o motivo |
 | "Codec de vídeo não suportado" | A gravação não é H.264; ainda é possível baixá-la em `.dav` |
-| Uma gravação não abre | Confira se o arquivo está vazio (0 bytes) |
 
 ### Limitações conhecidas
 
 - Ainda não há som, nem na reprodução nem nos arquivos MP4. O download em `.dav` mantém o áudio original.
-- Arquivos `.dav` vazios podem aparecer na lista.
 - Acima de 8×, só os quadros-chave são exibidos.
 
 ## Tecnologias
@@ -134,26 +132,29 @@ A pasta é opcional. O Owlback encerra sozinho pouco depois que a janela é fech
 Não há framework nem etapa de build.
 
 ```
-Owlback.pyw          abre a janela
-owlback/server.py    gravações, reprodução, exportação e servidor local
-owlback/dhfs.py      leitor do cartão SD
-web/index.html       interface
-tests/               testes
-branding/            logo e ícones
+Owlback.pyw            abre a janela
+owlback/formats/       formatos de gravação: .dav (DHAV) e cartão SD (DHFS 4.1)
+owlback/library.py     lista de gravações
+owlback/export.py      trechos e downloads
+owlback/mp4.py         empacotador MP4
+owlback/server.py      servidor local
+web/                   interface: página, estilo e módulos JavaScript
+tests/                 testes
+branding/              logo e ícones
 ```
 
-Para rodar os testes, que também precisam do ffmpeg e do ffprobe:
+Para rodar os testes (os que gravam MP4 também precisam do ffmpeg e do ffprobe):
 
 ```
-py -3.12 tests/test_server.py
+py -3.12 -m unittest discover tests
 ```
 
-As gravações usadas pela maioria dos testes são privadas, por isso eles são pulados se `OWLBACK_TEST_FOLDER` não apontar para a pasta de referência. Os testes de cartão precisam de um cartão do gravador conectado.
+Eles usam pequenas gravações sintéticas e rodam em qualquer PC. Alguns testes extras usam gravações privadas e são pulados se `OWLBACK_TEST_FOLDER` não apontar para a pasta de referência ou se não houver um cartão do gravador conectado.
 
 ## A fazer
 
-- [ ] Dividir o servidor e a interface em módulos menores
-- [ ] Testes com gravações sintéticas, que rodem em qualquer PC
+- [x] Dividir o servidor e a interface em módulos menores
+- [x] Testes com gravações sintéticas, que rodem em qualquer PC
 - [ ] Suporte a arquivos `.264` e `.dav` numerados
 - [ ] Listar os arquivos não suportados com o motivo
 - [ ] Som na reprodução e nos arquivos MP4

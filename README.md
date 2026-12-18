@@ -116,14 +116,12 @@ The interface is in Portuguese for now, so the button names below are followed b
 |---|---|
 | "ffmpeg não encontrado" (ffmpeg not found) | Install ffmpeg as described above, or download as `.dav` |
 | The card is not found | Reconnect it and try again; click Cancel if Windows offers to format it |
-| The folder shows no recordings | Check that it has `.dav` files; `.264` files are ignored |
+| The folder shows no recordings | Check that it has `.dav` files. Files that cannot be opened are listed under "Outros" (Others), with the reason |
 | "Codec de vídeo não suportado" (unsupported video codec) | The recording is not H.264; it can still be downloaded as `.dav` |
-| A recording fails to open | Check whether the file is empty (0 bytes) |
 
 ### Known limitations
 
 - There is no sound yet, in playback or in MP4 files. Downloading as `.dav` keeps the original audio.
-- Empty `.dav` files can appear in the list.
 - Above 8×, only key frames are shown.
 
 ## Tech stack
@@ -136,26 +134,29 @@ The interface is in Portuguese for now, so the button names below are followed b
 There is no framework and no build step.
 
 ```
-Owlback.pyw          opens the window
-owlback/server.py    recordings, playback, export and local server
-owlback/dhfs.py      SD card reader
-web/index.html       interface
-tests/               tests
-branding/            logo and icons
+Owlback.pyw            opens the window
+owlback/formats/       recording formats: .dav (DHAV) and SD card (DHFS 4.1)
+owlback/library.py     list of recordings
+owlback/export.py      clips and downloads
+owlback/mp4.py         MP4 packager
+owlback/server.py      local server
+web/                   interface: page, style and JavaScript modules
+tests/                 tests
+branding/              logo and icons
 ```
 
-To run the tests, which also need ffmpeg and ffprobe:
+To run the tests (those that write MP4 also need ffmpeg and ffprobe):
 
 ```
-py -3.12 tests/test_server.py
+py -3.12 -m unittest discover tests
 ```
 
-The recordings used by most tests are private, so those tests are skipped unless `OWLBACK_TEST_FOLDER` points to the reference folder. The card tests need a recorder card connected.
+They use small synthetic recordings and run on any PC. A few extra tests use private recordings and are skipped unless `OWLBACK_TEST_FOLDER` points to the reference folder, or a recorder card is connected.
 
 ## To-do
 
-- [ ] Split the server and interface into smaller modules
-- [ ] Tests with synthetic recordings that run on any PC
+- [x] Split the server and interface into smaller modules
+- [x] Tests with synthetic recordings that run on any PC
 - [ ] Support for `.264` files and numbered `.dav` files
 - [ ] List unsupported files with the reason
 - [ ] Sound in playback and in MP4 files

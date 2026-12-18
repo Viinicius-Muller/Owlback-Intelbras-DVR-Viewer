@@ -1,0 +1,174 @@
+import json
+import os
+import threading
+import time
+import urllib.error
+import urllib.request
+from unittest import mock
+
+from owlback import server
+from owlback.config import Settings
+from owlback.formats.base import RecordingError
+from owlback.library import FolderLibrary
+from support import FolderTestCase
+from synthetic import START, Video
+
+
+class SlowJob(server.Export):
+    """Takes a moment to prepare, and runs until it is released."""
+
+    def __init__(self, release):
+        super().__init__({}, 0, 0, '')
+        self.release = release
+        time.sleep(.05)
+
+    def work(self):
+        self.release.wait(10)
+
+
+class ServerTest(FolderTestCase):
+    def setUp(self):
+        super().setUp()
+        for channel in (1, 2):
+            Video(channel=channel).save(self.source)
+        self.config = os.path.join(self.dest, 'config.json')
+        self.app = server.App(self.source, self.config)
+        self.app.settings.dest = self.dest
+        self.server = server.make_server(self.app)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+
+    def address(self, path, **query):
+        values = '&'.join(f'{name}={value}' for name, value in {'k': self.app.token, **query}.items())
+        return f'http://127.0.0.1:{self.server.server_port}{path}?{values}'
+
+    def get(self, path, **query):
+        return urllib.request.urlopen(self.address(path, **query))
+
+    def get_json(self, path, **query):
+        with self.get(path, **query) as reply:
+            return json.load(reply)
+
+    def post(self, path, data):
+        with urllib.request.urlopen(self.address(path), json.dumps(data).encode()) as reply:
+            return json.load(reply)
+
+    def assert_refused(self, code, request, *args, **options):
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            request(*args, **options)
+        with caught.exception as error:
+            self.assertEqual(error.code, code)
+
+    def test_only_the_page_files_are_served_without_the_key(self):
+        for path in ('/', '/api/library', '/config.json', '/../config.json', '/index.html'):
+            self.assert_refused(403, self.get, path, k='wrong')
+        self.assert_refused(404, self.get, '/api/nothing')
+        for path in server.STATIC_FILES:
+            with self.get(path, k='wrong') as reply:
+                self.assertEqual(reply.status, 200)
+
+    def test_segment(self):
+        library = self.get_json('/api/library')
+        camera = library['slots'][0]['cams']['1']
+        query = {'lib': library['key'], 'id': camera['id'], 'epoch': START}
+        with self.get('/api/segment', t=START + 5, **query) as reply:
+            self.assertEqual(reply.headers['X-Codec'][:5], 'avc1.')
+            following, end = reply.headers['X-Next'], reply.headers['X-End']
+            self.assertEqual(reply.read(8)[4:], b'ftyp')
+        with self.get('/api/segment', off=following, base=end, **query) as reply:
+            self.assertEqual((reply.headers['X-Start'], reply.headers['X-Next']), (end, '-1'))
+        for wrong in ({'id': 99}, {'id': -1}, {'scale': 99}):
+            self.assert_refused(400, self.get, '/api/segment', t=0, **{**query, **wrong})
+
+    def test_unreadable_end_is_an_empty_reply(self):
+        Video(seconds=40, channel=3, without_headers=(20, 40)).save(self.source)
+        library = self.get_json('/api/library')
+        camera = next(slot['cams']['3'] for slot in library['slots'] if '3' in slot['cams'])
+        query = {'lib': library['key'], 'id': camera['id'], 'epoch': START}
+        with self.get('/api/segment', t=START, **query) as reply:
+            following = reply.headers['X-Next']
+        with self.get('/api/segment', off=following, **query) as reply:
+            self.assertEqual(reply.status, 204)
+
+    def test_requests_about_a_closed_folder_are_refused(self):
+        old = self.get_json('/api/library')['key']
+        self.app.open_folder(self.source)
+        self.assert_refused(409, self.get, '/api/segment', lib=old, id=0, t=START, epoch=START)
+        self.assert_refused(409, self.post, '/api/estimate', {'lib': old, 'ids': [0], 'format': 'dav'})
+
+    def test_window_counts_while_a_folder_is_being_read(self):
+        reading, finish = threading.Event(), threading.Event()
+
+        def slow_scan(folder):
+            reading.set()
+            finish.wait(10)
+            return FolderLibrary(folder)
+        with mock.patch.object(server, 'FolderLibrary', slow_scan):
+            scan = threading.Thread(target=self.app.current_library)
+            scan.start()
+            reading.wait(10)
+            self.app.close_after = 0
+            with self.get('/api/alive') as reply:
+                reply.readline()
+                closes = self.app.should_close()
+            finish.set()
+            scan.join()
+        self.assertFalse(closes)
+
+    def test_closes_after_the_window(self):
+        self.app.close_after = 0
+        self.assertTrue(self.app.should_close())
+        self.app.window_opened()
+        self.assertFalse(self.app.should_close())
+        self.app.window_closed()
+        self.assertFalse(self.app.should_close())
+        self.app.close_after = 0
+        self.assertTrue(self.app.should_close())
+
+    def test_download(self):
+        library = self.get_json('/api/library')
+        wanted = {'lib': library['key'], 'ids': [0, 1], 'format': 'dav'}
+        estimate = self.post('/api/estimate', wanted)
+        self.assertEqual((estimate['count'], estimate['have']), (2, 0))
+        key = self.post('/api/download', wanted)['key']
+        while (status := self.get_json('/api/job', key=key))['state'] == 'running':
+            time.sleep(.01)
+        self.assertEqual((status['state'], status['saved']), ('done', 2))
+        self.assert_refused(422, self.post, '/api/download', {**wanted, 'ids': []})
+        self.assert_refused(400, self.post, '/api/download', {**wanted, 'format': 'exe'})
+
+    def test_one_job_at_a_time(self):
+        release, together, results = threading.Event(), threading.Barrier(5), []
+
+        def start():
+            together.wait()
+            try:
+                results.append(self.app.start_job(lambda: SlowJob(release)))
+            except RecordingError as e:
+                results.append(e)
+        threads = [threading.Thread(target=start) for _ in range(5)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        release.set()
+        self.assertEqual(sum(isinstance(result, str) for result in results), 1)
+
+    def test_missing_folder_is_explained(self):
+        app = server.App(os.path.join(self.source, 'missing'), self.config)
+        with self.assertRaisesRegex(RecordingError, 'não existe'):
+            app.current_library()
+
+
+class SettingsTest(FolderTestCase):
+    def test_round_trip_and_defaults(self):
+        path = os.path.join(self.dest, 'config.json')
+        self.assertTrue(Settings.load(path).dest)
+        Settings('a', 'b').save(path)
+        self.assertEqual(Settings.load(path), Settings('a', 'b'))
+        self.assertEqual(os.listdir(self.dest), ['config.json'])
+        for broken in ('{', '[]', '{"folder": 3, "other": 1}'):
+            with open(path, 'w') as f:
+                f.write(broken)
+            self.assertEqual(Settings.load(path).folder, '')

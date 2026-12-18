@@ -1,0 +1,174 @@
+import os
+import shutil
+import time
+from unittest import mock
+
+from owlback.export import Download, Export
+from owlback.formats.base import RecordingError
+from owlback.library import FolderLibrary
+from support import FolderTestCase, files_in, needs_ffmpeg, probe, read_file
+from synthetic import FPS, START, Video
+
+
+class ExportTestCase(FolderTestCase):
+    def library(self, *videos):
+        for video in videos:
+            video.save(os.path.join(self.source, video.vehicle))
+        return FolderLibrary(self.source)
+
+    def download(self, library, file_format='dav'):
+        job = Download(library, library.recordings, file_format, self.dest)
+        job.check()
+        job.run()
+        return job
+
+
+@needs_ffmpeg
+class ExportTest(ExportTestCase):
+    def export(self, library, start, end, channels=(1,)):
+        cameras = {c: [r for r in library.recordings if r.channel == c] for c in channels}
+        job = Export(cameras, START + start, START + end, self.dest)
+        job.run()
+        return job
+
+    def test_across_recordings(self):
+        library = self.library(Video(), Video(START + 30), Video(channel=2), Video(START + 30, channel=2))
+        job = self.export(library, 20, 40, (1, 2))
+        self.assertEqual((job.state, job.error, job.warnings, len(job.outputs)), ('done', '', [], 2))
+        for path in job.outputs:
+            video, duration, errors = probe(path)
+            self.assertEqual(errors, '')
+            self.assertAlmostEqual(duration, 21, delta=1.2)
+            self.assertAlmostEqual(int(video['nb_read_frames']), duration * FPS, delta=2)
+
+    def test_never_overwrites(self):
+        library = self.library(Video())
+        first = self.export(library, 0, 10).outputs[0]
+        before = read_file(first)
+        self.assertIn('(2)', self.export(library, 0, 10).outputs[0])
+        self.assertEqual(read_file(first), before)
+        self.assertEqual(len(files_in(self.dest)), 2)
+
+    def test_missing_time_is_reported(self):
+        job = self.export(self.library(Video(hole=(10, 18))), 0, 30)
+        self.assertEqual(job.warnings, ['Câmera 1: 8 s sem gravação foram omitidos'])
+
+    def test_no_recording(self):
+        job = self.export(self.library(Video()), 100, 200)
+        self.assertEqual((job.state, files_in(self.dest)), ('error', []))
+
+    def test_unreadable_recording_does_not_stop_the_others(self):
+        library = self.library(Video(without_headers=(0, 30)), Video(START + 30))
+        job = self.export(library, 0, 60)
+        self.assertEqual((job.state, len(job.outputs), len(job.warnings)), ('done', 1, 2))
+
+
+class DavDownloadTest(ExportTestCase):
+    def test_identical_and_resumes(self):
+        library = self.library(Video(), Video(channel=2), Video(START + 30))
+        job = self.download(library)
+        self.assertEqual((job.state, job.saved, job.failures, job.progress), ('done', 3, [], 1))
+        for item in job.items:
+            self.assertEqual(os.path.basename(item.path), os.path.basename(item.recording.path))
+            self.assertEqual(read_file(item.path), read_file(item.recording.path))
+        os.remove(job.items[0].path)
+        kept = {path: os.stat(path).st_mtime_ns for path in files_in(self.dest)}
+        again = self.download(library)
+        self.assertEqual((again.skipped, again.saved), (2, 1))
+        self.assertEqual(kept, {path: os.stat(path).st_mtime_ns for path in kept})
+
+    def test_never_overwrites(self):
+        library = self.library(Video())
+        path = os.path.join(self.dest, Video().file_name())
+        with open(path, 'wb') as f:
+            f.write(b'other')
+        job = self.download(library)
+        self.assertEqual(job.items[0].path, path[:-4] + ' (2).dav')
+        self.assertEqual(read_file(path), b'other')
+
+    def test_vehicles_with_the_same_names(self):
+        library = self.library(Video(vehicle='one'), Video(vehicle='two'))
+        self.assertEqual(self.download(library).saved, 2)
+        self.assertEqual(self.download(library).skipped, 2)
+        self.assertEqual(len(files_in(self.dest)), 2)
+
+    def test_refuses_the_open_folder(self):
+        library = self.library(Video())
+        with self.assertRaisesRegex(RecordingError, 'dentro da pasta aberta'):
+            Download(library, library.recordings, 'dav', self.source).check()
+
+    def test_refuses_when_it_does_not_fit(self):
+        library = self.library(Video())
+        job = Download(library, library.recordings, 'dav', self.dest)
+        job.total_bytes = 1 << 60
+        with self.assertRaisesRegex(RecordingError, 'Não cabe'):
+            job.check()
+
+    def test_one_failure_does_not_stop_the_others(self):
+        library = self.library(Video(), Video(channel=2))
+        os.remove(library.recordings[0].path)
+        job = self.download(library)
+        self.assertEqual((job.state, job.saved, len(job.failures)), ('done', 1, 1))
+
+    def test_stops_after_three_failures(self):
+        library = self.library(*[Video(channel=c) for c in range(1, 6)])
+        shutil.rmtree(self.source)
+        job = self.download(library)
+        self.assertEqual((job.state, len(job.failures), files_in(self.dest)), ('error', 3, []))
+
+    def test_cancel_leaves_nothing_partial(self):
+        library = self.library(Video())
+        job = Download(library, library.recordings, 'dav', self.dest)
+        with mock.patch.object(job, 'advance', side_effect=lambda _: job.cancel()):
+            job.run()
+        self.assertEqual((job.state, files_in(self.dest)), ('cancelled', []))
+
+
+@needs_ffmpeg
+class Mp4DownloadTest(ExportTestCase):
+    def frames(self, path):
+        video, _, errors = probe(path)
+        self.assertEqual(errors, '')
+        return int(video['nb_read_frames'])
+
+    def test_has_every_frame(self):
+        library = self.library(Video(seconds=50), Video(channel=2))
+        job = self.download(library, 'mp4')
+        self.assertEqual((job.state, job.failures, job.with_gaps), ('done', [], 0))
+        self.assertEqual([self.frames(item.path) for item in job.items], [500, 300])
+        self.assertEqual(self.download(library, 'mp4').skipped, 2)
+
+    def test_vehicles_with_the_same_names(self):
+        library = self.library(Video(vehicle='one'), Video(vehicle='two'))
+        self.assertEqual(self.download(library, 'mp4').saved, 2)
+        self.assertEqual(self.download(library, 'mp4').skipped, 2)
+
+    def test_unreadable_end_keeps_what_was_read(self):
+        library = self.library(Video(seconds=40, without_headers=(20, 40)))
+        job = self.download(library, 'mp4')
+        self.assertEqual((job.state, job.failures, job.with_gaps), ('done', [], 1))
+        self.assertEqual(self.frames(job.items[0].path), 20 * FPS)
+
+    def test_nothing_readable(self):
+        job = self.download(self.library(Video(without_headers=(0, 30))), 'mp4')
+        self.assertEqual((job.saved, len(job.failures), files_in(self.dest)), (0, 1, []))
+
+    def test_finds_downloads_of_older_versions(self):
+        library = self.library(Video(vehicle='ABC-1D23'))
+        new = self.download(library, 'mp4').items[0].path
+        old = os.path.join(self.dest, 'ABC-1D23', '2026-03-10', os.path.basename(new))
+        os.makedirs(os.path.dirname(old))
+        os.rename(new, old)
+        again = self.download(library, 'mp4')
+        self.assertEqual((again.skipped, again.items[0].path), (1, old))
+
+    def test_cancel_leaves_nothing_partial(self):
+        library = self.library(Video(seconds=300))
+        job = Download(library, library.recordings, 'mp4', self.dest)
+        job.start()
+        while not job.bytes and job.is_running():
+            time.sleep(.001)
+        job.cancel()
+        job.thread.join()
+        self.assertIn(job.state, ('cancelled', 'done'))
+        self.assertEqual([path for path in files_in(self.dest) if path.endswith('.partial')], [])
