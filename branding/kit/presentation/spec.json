@@ -1,0 +1,51 @@
+{
+ "brand": "Owlback",
+ "tagline": "A coruja que vê o que o gravador guardou",
+ "brief": "Leitor de gravações de DVR veicular Intelbras, de código aberto: abre arquivos .dav e cartões SD, busca por horário e exporta trechos.",
+ "adjectives": [
+  "atenta",
+  "simpática",
+  "clara",
+  "confiável"
+ ],
+ "criteria": "Funciona em uma cor, em 16 px e em fundo claro ou escuro.",
+ "mockups": [
+  "readme",
+  "app-icon",
+  "website",
+  "favicon-tab",
+  "sticker",
+  "social"
+ ],
+ "nav": [
+  "Baixar",
+  "Recursos",
+  "GitHub"
+ ],
+ "brand_color": "#E8A33D",
+ "tile_color": "#E8A33D",
+ "greyscale": false,
+ "final": true,
+ "designer": "Owlback",
+ "concepts": [
+  {
+   "name": "Owlback",
+   "symbol": "../svg/owlback-symbol-black.svg",
+   "lockup": "../svg/owlback-horizontal-black.svg",
+   "stacked": "../svg/owlback-stacked-black.svg",
+   "symbol_on_tile": "../svg/owlback-symbol-black.svg",
+   "lockup_on_tile": "../svg/owlback-horizontal-black.svg",
+   "stacked_on_tile": "../svg/owlback-stacked-black.svg",
+   "symbol_on_dark": "../svg/owlback-symbol-orange-on-dark.svg",
+   "lockup_on_dark": "../svg/owlback-horizontal-orange-on-dark.svg",
+   "stacked_on_dark": "../svg/owlback-stacked-orange-on-dark.svg",
+   "idea": "Uma coruja que enxerga no escuro e olha para trás no tempo.",
+   "rationale": [
+    "O bico é um botão de play apontado para baixo",
+    "Owl + playback: o nome e o desenho contam a mesma ideia",
+    "Uma única cor: serve para tela, adesivo e carimbo"
+   ]
+  }
+ ],
+ "recommendation": "Laranja sobre escuro no programa; preto sobre laranja no ícone."
+}

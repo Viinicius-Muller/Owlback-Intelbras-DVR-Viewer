@@ -1,0 +1,22 @@
+ROADMAP.md
+
+# personal settings
+config.json
+.claude/
+CLAUDE.local.md
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# recordings and videos
+*.dav
+*.264
+*.mp4
+*.partial
+*.parcial
+
+# system
+Thumbs.db
+desktop.ini
