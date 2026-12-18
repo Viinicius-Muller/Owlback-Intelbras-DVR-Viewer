@@ -1,0 +1,179 @@
+![Owlback](branding/kit/png/github-social-preview.png)
+
+[English](README.md) | **Português (Brasil)**
+
+# Owlback
+
+Um visualizador moderno para gravações de DVR veicular Intelbras. Reproduz todas as câmeras em sincronia, lê o cartão SD do gravador diretamente e salva os vídeos em `.dav` ou `.mp4`.
+
+> Projeto independente, sem vínculo com a Intelbras nem aprovação dela.
+
+[Eficiência](#eficiência) · [Recursos](#recursos) · [Compatibilidade](#compatibilidade) · [Como começar](#como-começar) · [Como usar](#como-usar) · [Ajuda](#ajuda) · [Tecnologias](#tecnologias) · [A fazer](#a-fazer) · [Sugestões](#sugestões)
+
+## Eficiência
+
+Comparação com o iFleet Media Player / TMR Media Player (versão 2020), distribuído pela Intelbras:
+
+| Tarefa | Owlback | iFleet / TMR | Ganho |
+|---|---|---|---|
+| Salvar um cartão SD no PC em `.dav` | **45 min** | quase 3 h | cerca de 4× |
+| Carregar as gravações do cartão SD | **2 s** | 27 s | cerca de 13× |
+| Abrir uma pasta com 172 GB de gravações `.dav` | **0,5 s** | 6 s | 12× |
+
+Os dois testes de cartão usaram o mesmo cartão de 128 GB, cheio de gravações Intelbras. São medições informais; os resultados variam conforme o PC, o cartão, o leitor de cartão e o disco.
+
+## Recursos
+
+**Visualização**
+
+- Todas as câmeras em uma grade sincronizada, ou uma câmera ampliada
+- Velocidades de 0,5× a 32×
+- Ir direto para uma data e hora
+- Gravações listadas por dia, com filtros de dias e câmeras
+
+**Cartão SD**
+
+- Lê o formato próprio do cartão do gravador (DHFS 4.1), que o Windows não reconhece
+- Mostra as transmissões secundárias (baixa resolução) como câmeras separadas
+
+**Salvar vídeos**
+
+- Exporta um trecho para MP4, um arquivo por câmera, sem recomprimir o vídeo
+- Baixa dias inteiros, com escolha das câmeras, em `.dav` (dados originais) ou `.mp4`
+- Mostra antes o tamanho estimado e o espaço livre no disco
+- Pula as gravações já salvas, então um download interrompido pode ser continuado
+
+**Segurança**
+
+- Gravações e cartões são abertos somente para leitura
+- Nenhum arquivo existente é sobrescrito
+- Funciona inteiramente no seu PC: o servidor só aceita conexões locais, protegidas por uma chave criada a cada início
+
+## Compatibilidade
+
+| Gravador ou formato | Situação |
+|---|---|
+| MVD 3404 (G / W / GW) | Testado |
+| MVD 1404 e MVD 5404 GW | Grande chance de funcionar, ainda não testados |
+| Outros gravadores com arquivos `.dav` no formato DHAV | Podem funcionar |
+| Cartão SD Intelbras (DHFS 4.1) | Funciona, testado com um cartão |
+| Arquivos `.264` e `.dav` numerados (`0001.dav`) | Ainda não suportados |
+| Vídeo H.265 | Não suportado |
+
+## Como começar
+
+Você precisa de:
+
+- **Windows**
+- **[Python 3.12](https://www.python.org/downloads/)**; não há pacotes para instalar
+- **Microsoft Edge ou Google Chrome**
+- **[ffmpeg](https://ffmpeg.org/download.html)**, apenas para salvar em MP4. Deixe-o no `PATH` ou em `C:\ffmpeg\bin\ffmpeg.exe`
+
+Baixe este repositório e dê dois cliques em `Owlback.pyw`.
+
+Também é possível iniciar pelo terminal, na pasta do projeto, e abrir o endereço exibido:
+
+```
+py -3.12 -m owlback "D:\Gravacoes"
+```
+
+A pasta é opcional. O Owlback encerra sozinho pouco depois que a janela é fechada, assim que terminar qualquer exportação ou download.
+
+## Como usar
+
+**Abrir uma pasta:** clique em **Abrir pasta** e escolha a pasta com os arquivos `.dav`. As subpastas são incluídas. Depois, escolha um dia e um horário na lista.
+
+**Abrir um cartão SD:** conecte o cartão e clique em **Carregar Cartão SD**.
+
+> [!WARNING]
+> O Windows pode pedir para formatar o cartão, porque não reconhece o formato. Clique em **Cancelar**: formatar apaga as gravações.
+
+**Assistir:** **Reproduzir** inicia e pausa todas as câmeras juntas. Use **Velocidade** para mudar a velocidade, **Ir para** para ir a uma data e hora e **Filtros** para limitar os dias e as câmeras exibidos.
+
+**Exportar um trecho:** use **Marcar início** e **Marcar fim** e depois **Exportar MP4**. O trecho pode ter até 24 horas e pode começar cerca de 2 segundos antes do início marcado.
+
+**Baixar dias inteiros:** clique em **Baixar gravações**, escolha os dias, as câmeras e o formato e depois clique em **Baixar**. Em **Alterar** você define a pasta de destino.
+
+**Ampliar uma câmera:** dê dois cliques nela. Dois cliques de novo voltam para a grade.
+
+### Atalhos de teclado
+
+| Tecla | Ação |
+|---|---|
+| Espaço | Reproduzir ou pausar |
+| ← / → | Voltar ou avançar 10 segundos |
+| Número da câmera | Mostrar só aquela câmera |
+| 0 | Mostrar todas as câmeras |
+| F | Tela cheia |
+
+## Ajuda
+
+### Problemas comuns
+
+| Problema | O que fazer |
+|---|---|
+| "ffmpeg não encontrado" | Instale o ffmpeg como descrito acima ou baixe em `.dav` |
+| O cartão não é encontrado | Reconecte e tente de novo; clique em Cancelar se o Windows pedir para formatar |
+| A pasta não mostra gravações | Confira se ela tem arquivos `.dav`; os `.264` são ignorados |
+| "Codec de vídeo não suportado" | A gravação não é H.264; ainda é possível baixá-la em `.dav` |
+| Uma gravação não abre | Confira se o arquivo está vazio (0 bytes) |
+
+### Limitações conhecidas
+
+- Ainda não há som, nem na reprodução nem nos arquivos MP4. O download em `.dav` mantém o áudio original.
+- Arquivos `.dav` vazios podem aparecer na lista.
+- Acima de 8×, só os quadros-chave são exibidos.
+
+## Tecnologias
+
+- **Servidor:** Python 3.12, somente biblioteca padrão (`http.server`, `ctypes`, `tkinter`)
+- **Interface:** HTML, CSS e JavaScript puros, com vídeo por Media Source Extensions
+- **Vídeo:** leitores próprios de DHAV e DHFS 4.1 e um empacotador MP4 que não recomprime
+- **Arquivos MP4:** ffmpeg, em modo de cópia
+
+Não há framework nem etapa de build.
+
+```
+Owlback.pyw          abre a janela
+owlback/server.py    gravações, reprodução, exportação e servidor local
+owlback/dhfs.py      leitor do cartão SD
+web/index.html       interface
+tests/               testes
+branding/            logo e ícones
+```
+
+Para rodar os testes, que também precisam do ffmpeg e do ffprobe:
+
+```
+py -3.12 tests/test_server.py
+```
+
+As gravações usadas pela maioria dos testes são privadas, por isso eles são pulados se `OWLBACK_TEST_FOLDER` não apontar para a pasta de referência. Os testes de cartão precisam de um cartão do gravador conectado.
+
+## A fazer
+
+- [ ] Dividir o servidor e a interface em módulos menores
+- [ ] Testes com gravações sintéticas, que rodem em qualquer PC
+- [ ] Suporte a arquivos `.264` e `.dav` numerados
+- [ ] Listar os arquivos não suportados com o motivo
+- [ ] Som na reprodução e nos arquivos MP4
+- [ ] Interface em inglês
+- [ ] Configurações, incluindo impedir a suspensão do PC durante downloads e separar os arquivos em pastas por data
+- [ ] Salvar uma foto do quadro atual
+- [ ] Barra lateral recolhível
+- [ ] Instruções mais claras quando faltar o ffmpeg
+
+## Sugestões
+
+Ideias em avaliação, ainda não planejadas:
+
+- Linha do tempo do dia, mostrando as falhas de cada câmera
+- Marcadores com anotações
+- Relatório SHA-256 dos arquivos salvos como prova
+- `.exe` portátil, sem instalar o Python
+
+Tem outra ideia ou um gravador que não está na lista? Abra uma issue com a marca, o modelo e o que aconteceu. Não publique placas, rostos nem locais.
+
+## Licença
+
+[MIT](https://opensource.org/license/mit) © 2026 André Vinicius Muller. Uso, modificação e distribuição livres, inclusive comerciais, desde que o aviso de copyright e da licença seja mantido. Fornecido "como está", sem garantia.
