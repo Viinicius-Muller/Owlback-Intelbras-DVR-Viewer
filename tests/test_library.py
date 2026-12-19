@@ -1,7 +1,7 @@
 import os
 from unittest import mock
 
-from owlback.library import EMPTY, MAX_LISTED, UNKNOWN, UNREADABLE, FolderLibrary
+from owlback.library import COMMON, EMPTY, MAX_LISTED, UNKNOWN, UNREADABLE, FolderLibrary
 from support import FolderTestCase
 from synthetic import START, Video
 
@@ -37,13 +37,13 @@ class FolderLibraryTest(FolderTestCase):
         self.touch(Video().file_name())
         self.touch('0001.dav', b'x' * 100)
         self.touch('sub/a.264', b'x')
+        self.touch('movie.MP4', b'x')
         self.touch('notes.txt', b'x')
         library = FolderLibrary(self.source)
         self.assertEqual(library.recordings, [])
-        self.assertEqual(library.unsupported[EMPTY], [Video().file_name()])
-        self.assertEqual(library.unsupported[UNKNOWN], ['0001.dav'])
-        self.assertEqual([g['paths'] for g in library.to_json()['unsupported'] if '.264' in g['reason']],
-                         [[os.path.join('sub', 'a.264')]])
+        self.assertEqual(library.unsupported, {
+            EMPTY: [Video().file_name()], COMMON: ['movie.MP4'], UNKNOWN.format('.dav'): ['0001.dav'],
+            UNKNOWN.format('.264'): [os.path.join('sub', 'a.264')]})
 
     def test_unreadable_file_does_not_stop_the_scan(self):
         self.touch('a.dav', b'x')

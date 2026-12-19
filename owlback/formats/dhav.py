@@ -9,7 +9,7 @@ import re
 import struct
 from dataclasses import dataclass
 
-from owlback.formats.base import GAP_SECONDS, Frame, FrameSource, Recording, RecordingError
+from owlback.formats.base import GAP_SECONDS, Frame, FrameSource, H265Error, Recording, RecordingError
 from owlback.timestamps import parse_stamp
 
 EXTENSION = '.dav'
@@ -25,7 +25,7 @@ COUNTER_TOLERANCE = 1.2         # seconds between the counter and the date
 
 # extension fields of a key frame
 SMALL_SIZE, CODEC, LARGE_SIZE = 0x80, 0x81, 0x82
-H264_CODECS = {2, 4, 8}
+H264_CODECS, H265_CODEC = {2, 4, 8}, 12
 DEFAULT_PICTURE_SIZE = (1280, 720)
 
 
@@ -78,7 +78,7 @@ class DhavSource(FrameSource):
 
     def frame_at(self, position):
         frame = parse_header(self.read_at(position, HEADER_SIZE), position)
-        return frame if frame and frame.end <= self.size else None
+        return frame if frame and self.fits(frame) else None
 
     def is_intact(self, frame):
         return is_trailer(self.read_at(frame.end - TRAILER_SIZE, TRAILER_SIZE), frame)
@@ -94,6 +94,8 @@ class DhavSource(FrameSource):
     def picture_size(self, key_frame):
         start = key_frame.position + HEADER_SIZE
         codec, size = parse_extension(self.read_at(start, key_frame.payload_position - start))
+        if codec == H265_CODEC:
+            raise H265Error()
         if codec is not None and codec not in H264_CODECS:
             raise RecordingError('Codec de vídeo não suportado (o arquivo não é H.264)')
         return size
@@ -103,6 +105,14 @@ class DhavSource(FrameSource):
 class DavFile(Recording):
     path: str
     size: int = 0
+
+    @property
+    def location(self):
+        return self.path
+
+    @property
+    def file_name(self):
+        return os.path.basename(self.path)
 
     def open(self):
         return DhavSource(open(self.path, 'rb'), os.path.getsize(self.path))

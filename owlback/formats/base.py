@@ -4,6 +4,7 @@ A format only explains how to find and read its frames (FrameSource). Seeking,
 timing and splitting into segments are the same for all of them.
 """
 from abc import ABC, abstractmethod
+from bisect import bisect_right
 from dataclasses import dataclass, field
 
 from owlback import h264
@@ -24,6 +25,12 @@ class NoVideoError(RecordingError):
     """There is nothing to play from this point to the end."""
 
 
+class H265Error(RecordingError):
+    def __init__(self):
+        super().__init__('Este vídeo usa H.265, que o leitor ainda não reproduz. Para abrir em outro programa, '
+                         'baixe a gravação no formato original.')
+
+
 @dataclass(eq=False)
 class Recording(ABC):
     """One camera over one continuous period."""
@@ -32,10 +39,23 @@ class Recording(ABC):
     end: float
     id: int = field(default=-1, init=False)
 
+    file_name = ''              # when it is a whole file, which is copied with its own name
+    extension = '.dav'          # of a copy in the original format
+    group = None                # the same for recordings that play together, when the format knows it
+
     @property
     @abstractmethod
     def size(self):
         """Size in bytes, which may be an estimate."""
+
+    @property
+    @abstractmethod
+    def location(self):
+        """Path of a file that holds at least part of it."""
+
+    def originals(self):
+        """What to save to have the original video: itself, or the files it was made from."""
+        return [self]
 
     @abstractmethod
     def open(self):
@@ -79,10 +99,12 @@ class Segment:
 class FrameSource(ABC):
     """An open recording. Positions are byte offsets in `stream`."""
 
-    KEY_SIGNATURE = b''         # bytes that start a key frame
+    KEY_SIGNATURE = b''         # bytes found in every key frame...
+    KEY_OFFSET = 0              # ...and how far they are from its start
 
     def __init__(self, stream, size):
         self.stream, self.size = stream, size
+        self.joins = []         # positions where one video ends and another starts
 
     def __enter__(self):
         return self
@@ -106,6 +128,11 @@ class FrameSource(ABC):
     def picture_size(self, key_frame):
         """(width, height). Raises RecordingError if the codec is not supported."""
 
+    def fits(self, frame):
+        """Does the frame end inside its own video? The last one may be only half written."""
+        i = bisect_right(self.joins, frame.position)
+        return frame.end <= (self.joins[i] if i < len(self.joins) else self.size)
+
     def read_at(self, position, size):
         self.stream.seek(position)
         return self.stream.read(size)
@@ -116,7 +143,8 @@ class FrameSource(ABC):
 
     def find_key(self, position, limit=None):
         """First valid key frame between position and limit, or None."""
-        limit = self.size if limit is None else min(limit, self.size)
+        limit = (self.size if limit is None else min(limit, self.size)) + self.KEY_OFFSET
+        position += self.KEY_OFFSET
         tail = b''
         while position < limit:
             chunk = self.read_at(position, SEARCH_CHUNK)
@@ -127,7 +155,7 @@ class FrameSource(ABC):
             while i >= 0:
                 if base + i >= limit:
                     return None
-                frame = self.frame_at(base + i)
+                frame = self.frame_at(base + i - self.KEY_OFFSET)
                 if frame and self.is_intact(frame):
                     return frame
                 i = data.find(self.KEY_SIGNATURE, i + 1)

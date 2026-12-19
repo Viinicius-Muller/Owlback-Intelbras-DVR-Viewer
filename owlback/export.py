@@ -1,4 +1,4 @@
-"""Saving recordings: a clip as MP4, or whole recordings as .dav or .mp4."""
+"""Saving recordings: a clip as MP4, or whole recordings as MP4 or in the original format."""
 import math
 import os
 import secrets
@@ -18,6 +18,7 @@ COPY_CHUNK = 4 << 20
 COMPARED_BYTES = 1 << 16
 MP4_SEARCH, MP4_SEARCH_CHUNK = 8 << 20, 1 << 20
 MAX_FAILURES_IN_A_ROW = 3
+ORIGINAL, MP4 = DOWNLOAD_FORMATS = 'original', 'mp4'
 
 
 @dataclass
@@ -204,12 +205,14 @@ class DownloadItem:
 
 
 class Download(Job):
-    """Save whole recordings, as .dav (identical copy) or .mp4."""
+    """Save whole recordings, as MP4 or as they are (identical copies)."""
 
     def __init__(self, library, recordings, file_format, folder):
         super().__init__(folder)
-        self.library, self.extension = library, '.' + file_format
+        self.library, self.is_copy = library, file_format == ORIGINAL
         self.items, taken = [], set()
+        if self.is_copy:
+            recordings = dict.fromkeys(original for r in recordings for original in r.originals())
         for recording in sorted(recordings, key=lambda r: (r.start, r.channel)):
             path = self.choose_path(recording, taken)
             taken.add(path.lower())
@@ -220,16 +223,12 @@ class Download(Job):
         self.bytes = self.processed = self.saved = self.with_gaps = 0
         self.failures, self.folders = [], []
 
-    @property
-    def is_copy(self):
-        return self.extension == '.dav'
-
     # ------------------------------------------------ where each recording goes
 
     def choose_path(self, recording, taken):
         name = self.library.base_name(recording)
-        if self.is_copy and self.library.copies_are_files:
-            name = os.path.splitext(os.path.basename(recording.path))[0]
+        if self.is_copy and recording.file_name:
+            name = os.path.splitext(recording.file_name)[0]
         path = self.first_path_for(recording, name, taken)
         if not os.path.exists(path):
             for former in self.library.former_paths(recording, name):
@@ -240,15 +239,16 @@ class Download(Job):
 
     def first_path_for(self, recording, name, taken):
         """First path that is free or already holds this recording."""
-        return next(path for path in numbered_paths(os.path.join(self.folder, name), self.extension)
+        extension = recording.extension if self.is_copy else '.mp4'
+        return next(path for path in numbered_paths(os.path.join(self.folder, name), extension)
                     if path.lower() not in taken and (not os.path.exists(path) or self.is_same(recording, path)))
 
     def is_same(self, recording, path):
         """Different vehicles produce the same names, so compare the beginning of the video."""
-        if self.is_copy and self.library.copies_are_files and os.path.getsize(path) != recording.size:
-            return False
         info, known = os.stat(path), self.library.known_copies
-        key = recording.id, path, info.st_mtime_ns, info.st_size
+        if self.is_copy and recording.file_name and info.st_size != recording.size:
+            return False
+        key = recording, path, info.st_mtime_ns, info.st_size
         if key not in known:
             known[key] = self.starts_the_same(recording, path)
         return known[key]

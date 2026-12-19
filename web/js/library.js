@@ -9,11 +9,28 @@ import {closeVideos, toggleSolo} from './player.js';
 import {hasRecordings, state} from './state.js';
 import {Tile} from './tile.js';
 
+const SCAN_INTERVAL = 500;              // milliseconds
+
+// Some folders take minutes the first time.
+async function withProgress(request) {
+  let finished = false;
+  const timer = setInterval(async () => {
+    const {done, total} = await get('scan').catch(() => ({}));
+    if (total && !finished) $('count').textContent = `Lendo a pasta: ${Math.floor(100 * done / total)}%`;
+  }, SCAN_INTERVAL);
+  try {
+    return await request;
+  } finally {
+    finished = true;
+    clearInterval(timer);
+  }
+}
+
 export async function loadLibrary() {
   closeVideos();
   state.clipStart = state.clipEnd = null;
   $('count').textContent = 'Lendo a pasta…';
-  const library = state.library = await get('library');
+  const library = state.library = await withProgress(get('library'));
   const unsupported = library.unsupported.reduce((sum, group) => sum + group.count, 0);
   $('folder').textContent = library.folder.split(/[\\/]/).filter(Boolean).slice(-2).join(' / ');
   $('folder').title = library.folder;
@@ -39,12 +56,13 @@ function whatToDo(unsupported) {
 }
 
 async function openWith(button, path, busyText) {
-  const text = button.textContent;
+  const text = button.textContent, count = $('count').textContent;
   button.disabled = true;
   button.textContent = busyText;
   try {
-    if ((await post(path)).path) await loadLibrary();
+    if ((await withProgress(post(path))).path) await loadLibrary();
   } catch (error) {
+    $('count').textContent = count;
     toast(error.message);
   }
   button.disabled = false;

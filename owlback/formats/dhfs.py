@@ -7,21 +7,20 @@ The card is divided into blocks. An index has one entry per block; the entry of
 the main block of a recording points to the next block, and so on.
 """
 import ctypes
-import io
 import os
 import struct
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import NamedTuple
 
-from owlback.formats.base import Recording, RecordingError
+from owlback.formats.base import RecordingError
 from owlback.formats.dhav import (HEADER_SIZE, TRAILER_SIZE, DhavSource, is_trailer, parse_header, unpack_date)
-from owlback.library import Library, Slot
+from owlback.formats.extents import SECTOR, Extent, cut_extents, read_at
+from owlback.formats.hourly import HourRecording, Video, join_by_hour
+from owlback.library import Library
 from owlback.timestamps import DAY, format_stamp
 
-SECTOR = 512
 MAGIC = b'DHFS4.1'
 PAGE = 4096                     # index page at the start of each block
-MAX_READ = 1 << 20
 
 PARTITION_TABLE, PARTITION_TABLE_SIZE = 0x3C00, 0x140
 PARTITION_ENTRY_SIZE, PARTITION_FIELDS = 0x40, 0x24
@@ -29,16 +28,15 @@ MAX_PARTITIONS = 4
 SUPERBLOCK = 0x4400
 SUPERBLOCK_SIZES, SUPERBLOCK_INDEX = 0x2C, 0x44
 USUAL_BLOCKS_START = 0x4FF000   # usual position of block 0 in the partition
+BLOCKS_START_SEARCH = 32 << 20
 
 INDEX_ENTRY = struct.Struct('<BBHIIIHHIIBBBB')
 MAIN_BLOCK, NEXT_BLOCK = 1, 2
 SECONDARY_FLAG = 8
 
 SECONDARY = 500                 # secondary stream of camera 1 -> camera 501
-JOIN_TOLERANCE = 5              # seconds between pieces that count as continuous
 DATE_TOLERANCE = 60             # seconds between the index and the video
 OLD_DATA_SEARCH = 5 << 19       # only the last block can hold leftovers
-HOUR = 3600
 
 DRIVE_REMOVABLE, DRIVE_FIXED = 2, 3
 
@@ -67,64 +65,6 @@ def device_path(drive):
     return '\\\\.\\' + drive
 
 
-class Extents(io.RawIOBase):
-    """Pieces (position, length) of the card seen as one continuous file."""
-
-    def __init__(self, device, extents):
-        self.fd = -1
-        self.pieces, self.position, self.size = [], 0, 0
-        for offset, length in extents:
-            self.pieces.append((self.size, offset, length))
-            self.size += length
-        self.current = 0
-        self.fd = os.open(device, os.O_RDONLY | os.O_BINARY)
-
-    def close(self):
-        if self.fd >= 0:
-            os.close(self.fd)
-            self.fd = -1
-        super().close()
-
-    def readable(self):
-        return True
-
-    def seekable(self):
-        return True
-
-    def seek(self, offset, whence=os.SEEK_SET):
-        self.position = max(0, offset + (0, self.position, self.size)[whence])
-        return self.position
-
-    def tell(self):
-        return self.position
-
-    def readinto(self, buffer):
-        if self.position >= self.size:
-            return 0
-        if self.position < self.pieces[self.current][0]:
-            self.current = 0
-        while self.position >= self.pieces[self.current][0] + self.pieces[self.current][2]:
-            self.current += 1
-        start, offset, length = self.pieces[self.current]
-        at = offset + self.position - start
-        wanted = min(len(buffer), start + length - self.position, MAX_READ)
-        skip = at % SECTOR          # Windows only reads whole sectors
-        os.lseek(self.fd, at - skip, os.SEEK_SET)
-        data = os.read(self.fd, round_up(skip + wanted, SECTOR))[skip:skip + wanted]
-        buffer[:len(data)] = data
-        self.position += len(data)
-        return len(data)
-
-
-def round_up(n, multiple):
-    return -(-n // multiple) * multiple
-
-
-def read_at(device, offset, size):
-    with io.BufferedReader(Extents(device, [(offset, size)])) as f:
-        return f.read()
-
-
 # ---------------------------------------------------------------- index
 
 class IndexEntry(NamedTuple):
@@ -146,14 +86,16 @@ class IndexEntry(NamedTuple):
 
 
 @dataclass(eq=False)
-class CardVideo:
-    """One recording of the index, with the pieces of the card that hold it."""
-    channel: int
-    start: int
-    end: int
-    is_main: bool
-    extents: list
-    size: int = 0
+class CardVideo(Video):
+    """One recording of the index. The secondary stream has its own channel."""
+    is_trimmed: bool = False
+
+    def trim(self):
+        """The last block may end with leftovers of an old recording."""
+        if not self.is_trimmed:
+            with self.open() as source:
+                self.extents = cut_extents(self.extents, 0, end_of_video(source, self))
+            self.is_trimmed = True
 
 
 def read_index(device):
@@ -180,12 +122,13 @@ def read_partition(device, partition):
         start, end = unpack_date(entry.start), unpack_date(entry.end)
         if entry.kind != MAIN_BLOCK or entry.not_video or start is None or end is None or end <= start:
             continue            # free, continuation, photo or recorder data
-        extents = chain_extents(entries, i, block_sectors * SECTOR)
-        videos.append(CardVideo((entry.channel & 15) + 1, start, end, not entry.flags & SECONDARY_FLAG, extents))
-    base = partition + find_blocks_start(device, partition, videos)
+        channel = (entry.channel & 15) + 1 + (SECONDARY if entry.flags & SECONDARY_FLAG else 0)
+        extents = [Extent(device, partition + offset, length)
+                   for offset, length in chain_extents(entries, i, block_sectors * SECTOR)]
+        videos.append(CardVideo(channel, start, end, extents, DhavSource))
+    base = find_blocks_start(videos)
     for video in videos:
-        video.extents = [(base + offset, length) for offset, length in video.extents]
-        video.size = sum(length for _, length in video.extents)
+        video.extents = [e._replace(offset=base + e.offset) for e in video.extents]
     return videos
 
 
@@ -208,20 +151,21 @@ def chain_extents(entries, main, block_size):
     return extents
 
 
-def find_blocks_start(device, partition, videos):
-    """Position of block 0, checked against the times of the recordings themselves."""
+def find_blocks_start(videos):
+    """Position of block 0 in the partition, checked against the times of the recordings themselves."""
     sample = videos[::max(1, len(videos) // 24)]
 
     def is_right(base):
         hits = 0
         for video in sample:
-            first = parse_header(read_at(device, partition + base + video.extents[0][0], HEADER_SIZE))
+            start = video.extents[0]
+            first = parse_header(read_at(start.path, base + start.offset, HEADER_SIZE))
             hits += bool(first and abs(first.date - video.start) < DATE_TOLERANCE)
         return hits * 2 > len(sample)
     if not sample or is_right(USUAL_BLOCKS_START):
         return USUAL_BLOCKS_START
     for video in sample[:3]:
-        data = read_at(device, partition + video.extents[0][0], 32 << 20)
+        data = read_at(video.extents[0].path, video.extents[0].offset, BLOCKS_START_SEARCH)
         for offset in range(0, len(data), SECTOR):
             first = parse_header(data[offset:offset + HEADER_SIZE])
             if first and abs(first.date - video.start) < 3 and is_right(offset):
@@ -229,96 +173,10 @@ def find_blocks_start(device, partition, videos):
     raise RecordingError('Não foi possível localizar os vídeos neste cartão')
 
 
-# ---------------------------------------------------------------- library
-
-class Piece(NamedTuple):
-    """Part of a video used in a recording."""
-    start: int
-    end: int
-    video: CardVideo
-
-
-def uncovered(pieces, start, end):
-    """Parts (start, end) of a period that no piece covers."""
-    parts = []
-    for piece in sorted(pieces, key=lambda p: p.start):
-        if piece.end <= start or piece.start >= end:
-            continue
-        if piece.start - start > JOIN_TOLERANCE:
-            parts.append((start, piece.start))
-        start = max(start, piece.end)
-    if end - start > JOIN_TOLERANCE:
-        parts.append((start, end))
-    return parts
-
-
-def without_overlaps(videos):
-    """Pieces that cover the whole time of one camera only once."""
-    pieces = []
-    for video in sorted(videos, key=lambda v: v.start):
-        for start, end in uncovered(pieces, video.start, video.end):
-            # small leftovers at the joins go to the whole recording
-            start = video.start if start - video.start <= JOIN_TOLERANCE else start
-            end = video.end if video.end - end <= JOIN_TOLERANCE else end
-            pieces.append(Piece(start, end, video))
-    return sorted(pieces, key=lambda p: p.start)
-
-
-def split_by_hour(pieces):
-    """{clock hour: pieces}"""
-    hours = {}
-    for start, end, video in pieces:
-        while start < end:
-            hour = start // HOUR
-            limit = (hour + 1) * HOUR
-            limit = end if end - limit <= JOIN_TOLERANCE else limit
-            hours.setdefault(hour, []).append(Piece(start, limit, video))
-            start = limit
-    return hours
-
-
-@dataclass(eq=False)
-class CardRecording(Recording):
-    """One camera over one clock hour, which may join several videos."""
-    device: str
-    hour: int
-    pieces: list
-    extents: list = field(default=None, init=False)
-
-    @property
-    def size(self):
-        """Estimate from the duration, without reading the videos."""
-        return round(sum(p.video.size * min(1, (p.end - p.start) / (p.video.end - p.video.start))
-                         for p in self.pieces))
-
-    def open(self):
-        try:
-            if self.extents is None:
-                self.extents = [extent for piece in self.pieces for extent in piece_extents(self.device, piece)]
-            return open_extents(self.device, self.extents)
-        except OSError as e:
-            raise read_failure(e)
-
-
-def open_extents(device, extents):
-    raw = Extents(device, extents)
-    return DhavSource(io.BufferedReader(raw, 1 << 16), raw.size)
-
-
-def piece_extents(device, piece):
-    """Where the piece is on the card, cut at key frames."""
-    video = piece.video
-    with open_extents(device, video.extents) as source:
-        video.size = source.size = end_of_video(source, video)
-        low = first_key_from(source, piece.start) if piece.start > video.start else 0
-        high = first_key_from(source, piece.end) if piece.end < video.end else source.size
-    return cut_extents(video.extents, low, high)
-
-
 def end_of_video(source, video):
-    """Cuts leftovers of old recordings in the last block."""
-    base = max(0, video.size - OLD_DATA_SEARCH)
-    tail = source.read_at(base, video.size - base)
+    """Where leftovers of old recordings start."""
+    base = max(0, source.size - OLD_DATA_SEARCH)
+    tail = source.read_at(base, source.size - base)
     i = tail.find(source.KEY_SIGNATURE)
     while i >= 0:
         frame = parse_header(tail[i:i + HEADER_SIZE], i)
@@ -326,25 +184,17 @@ def end_of_video(source, video):
                 and is_trailer(tail[frame.end - TRAILER_SIZE:frame.end], frame)):
             return base + i
         i = tail.find(source.KEY_SIGNATURE, i + 1)
-    return video.size
+    return source.size
 
 
-def first_key_from(source, time):
-    """Position of the first key frame at or after this time."""
-    key = source.find_key(source.locate(time))
-    while key and key.date < time:
-        key = source.find_key(key.position + 1)
-    return key.position if key else source.size
+# ---------------------------------------------------------------- library
 
-
-def cut_extents(extents, low, high):
-    parts, position = [], 0
-    for offset, length in extents:
-        start, end = max(low, position), min(high, position + length)
-        if start < end:
-            parts.append((offset + start - position, end - start))
-        position += length
-    return parts
+class CardRecording(HourRecording):
+    def open(self):
+        try:
+            return super().open()
+        except OSError as e:
+            raise read_failure(e)
 
 
 class CardLibrary(Library):
@@ -354,8 +204,6 @@ class CardLibrary(Library):
     camera: 501 belongs to camera 1.
     """
 
-    copies_are_files = False
-
     def __init__(self, drive, device=None):
         super().__init__(f'Cartão SD ({drive})')
         self.drive = drive
@@ -364,20 +212,8 @@ class CardLibrary(Library):
             videos = read_index(device)
         except OSError as e:
             raise read_failure(e)
-        cameras = {}
-        for video in videos:
-            cameras.setdefault(video.channel + (0 if video.is_main else SECONDARY), []).append(video)
-        for channel, own in cameras.items():
-            for hour, pieces in split_by_hour(without_overlaps(own)).items():
-                self.recordings.append(CardRecording(channel, pieces[0].start, max(p.end for p in pieces),
-                                                     device, hour, pieces))
-        self.number(lambda r: (r.hour, r.channel))
-
-    def slots(self):
-        hours = {}
-        for recording in self.recordings:
-            hours.setdefault(recording.hour, Slot(recording.start, recording.end, {})).add(recording)
-        return [hours[hour] for hour in sorted(hours)]
+        self.recordings = join_by_hour(videos, recording_class=CardRecording)
+        self.number(lambda r: (r.group, r.channel))
 
     def base_name(self, recording):
         return f'Canal{recording.channel}_{format_stamp(recording.start)}_{format_stamp(recording.end)}'

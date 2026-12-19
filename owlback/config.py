@@ -6,6 +6,19 @@ from dataclasses import asdict, dataclass, fields
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_FILE = os.path.join(ROOT, 'config.json')
 WEB_FOLDER = os.path.join(ROOT, 'web')
+CACHE_FOLDER = os.path.join(os.environ.get('LOCALAPPDATA') or os.path.expanduser('~'), 'Owlback')
+
+
+def write_json(path, data, **options):
+    """All or nothing. Losing a preference or a cache is not worth interrupting the user."""
+    partial = path + '.partial'
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(partial, 'w', encoding='utf-8') as f:
+            json.dump(data, f, ensure_ascii=False, **options)
+        os.replace(partial, path)
+    except OSError:
+        pass
 
 
 def default_destination():
@@ -33,11 +46,4 @@ class Settings:
         return cls(**{f.name: saved[f.name] for f in fields(cls) if isinstance(saved.get(f.name), f.type)})
 
     def save(self, path):
-        """Losing a preference is not worth interrupting the user."""
-        partial = path + '.partial'
-        try:
-            with open(partial, 'w', encoding='utf-8') as f:
-                json.dump(asdict(self), f, ensure_ascii=False, indent=1)
-            os.replace(partial, path)
-        except OSError:
-            pass
+        write_json(path, asdict(self), indent=1)

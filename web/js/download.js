@@ -1,4 +1,4 @@
-// Downloading whole days, as .dav or .mp4.
+// Downloading whole days, as MP4 or in the original format.
 import {followJob, post, postAboutLibrary} from './api.js';
 import {Calendar} from './calendar.js';
 import {chooseDestination} from './destination.js';
@@ -75,6 +75,7 @@ function openDialog() {
   if (!job) {
     if (!hasRecordings()) return;
     $('dmsg').replaceChildren();
+    $('dorig').textContent = `Original (${state.library.originals.join(' e ')})`;
     showCameraChecks($('dcams'), state.library.channels, channel => state.filters.cameras.has(channel), estimate);
     calendar.show(state.library.slots.map(dayOf), initialDays());
   }

@@ -1,12 +1,13 @@
 """Small fake recordings, so the tests run on any PC.
 
 A two-second test pattern (tests/data/sample.h264, 128x96, 10 frames per
-second) is repeated and wrapped the way an Intelbras recorder does.
+second) is repeated and wrapped the way Intelbras recorders do.
 """
 import os
 import re
 import struct
 import time
+import zlib
 from dataclasses import dataclass, field
 
 from owlback.timestamps import parse_stamp
@@ -16,6 +17,8 @@ WIDTH, HEIGHT = 128, 96
 H264, H265 = 2, 12                          # codec codes of the DHAV container
 KEY, DELTA, AUDIO = 0xFD, 0xFC, 0xF0
 START = parse_stamp('20260310080000')
+CLOCK_START = 832 << 30                     # the counter of .264 files is large and unrelated to the date
+H265_START = b'\x00\x00\x00\x01\x40\x01\x0c\x01'      # a parameter set that only exists in H.265
 
 SAMPLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'sample.h264')
 
@@ -54,6 +57,24 @@ def dhav_frame(kind, t, body, channel=1, counter=None, codec=H264):
     return header + extension + body + b'dhav' + struct.pack('<I', length)
 
 
+def pack_bytes(t):
+    y, *rest = time.gmtime(t)[:6]
+    return bytes([y - 2000, *rest])
+
+
+def dc_frame(tag, t, body, channel=1, counter=None):
+    def field(kind, data):
+        return bytes([kind, len(data) + 4, 0, 0]) + data
+    counter = CLOCK_START + (round(t * 1000) if counter is None else counter)
+    fields = [field(3, struct.pack('<Q', counter)), field(1, struct.pack('<HBB', WIDTH, HEIGHT // 16, FPS))]
+    if tag == b'2dc':
+        fields.append(field(2, pack_bytes(t) + bytes(2)))
+    extra = b''.join(fields)
+    size = struct.pack('<I', len(body))[:3]
+    frame = bytes([channel - 1]) + tag + size + b'\0' + struct.pack('<HBB', len(extra), 0, len(fields)) + extra + body
+    return frame + bytes(-len(frame) % 32)
+
+
 @dataclass
 class Video:
     """What to put in a fake recording. Times are seconds from its start."""
@@ -66,10 +87,11 @@ class Video:
     hole: tuple = ()                        # (from, to): nothing was recorded
     counter_restart: float = None           # the millisecond counter jumps here
     without_headers: tuple = ()             # (from, to): key frames without SPS and PPS
+    filler: int = 0                         # bytes added to each picture, ignored by decoders
     frames: int = field(default=0, init=False)
 
-    def to_dhav(self):
-        out = []
+    def pictures(self):
+        """(seconds from the start, is it a key frame, data, counter) of each picture."""
         self.frames = 0
         for i in range(self.seconds * FPS):
             at = i / FPS
@@ -80,13 +102,31 @@ class Video:
                 if self.without_headers and self.without_headers[0] <= at < self.without_headers[1]:
                     body = body[body.index(b'\x00\x00\x01\x65') - 1:]
                 body = self.marker() + body
+            if self.filler:
+                body += b'\x00\x00\x00\x01\x0c' + b'\xff' * self.filler + b'\x80'
             counter = round(at * 1000)
             if self.counter_restart is not None and at >= self.counter_restart:
                 counter += 30000
-            out.append(dhav_frame(KEY if is_key else DELTA, self.start + at, body, self.channel, counter, self.codec))
             self.frames += 1
+            yield at, is_key, body, counter
+
+    def to_dhav(self):
+        out = []
+        for at, is_key, body, counter in self.pictures():
+            out.append(dhav_frame(KEY if is_key else DELTA, self.start + at, body, self.channel, counter, self.codec))
             if self.audio:
                 out.append(dhav_frame(AUDIO, self.start + at, b'\xd5' * 800, self.channel, counter))
+        return b''.join(out)
+
+    def to_dc(self):
+        """The same video as the content of a .264 file."""
+        out = []
+        for at, is_key, body, counter in self.pictures():
+            if self.codec == H265:
+                body = H265_START + bytes(100)
+            out.append(dc_frame(b'2dc' if is_key else b'3dc', self.start + at, body, self.channel, counter))
+            if self.audio:
+                out.append(dc_frame(b'4dc', self.start + at, b'\x7b' * 324, self.channel, counter))
         return b''.join(out)
 
     def marker(self):
@@ -98,12 +138,53 @@ class Video:
         a, b = (time.strftime('%Y%m%d%H%M%S', time.gmtime(t)) for t in (self.start, self.start + self.seconds))
         return f'Canal{self.channel}_Regular_{a}_{b}.dav'
 
+    def dc_name(self, extension='.264'):
+        day, a, b = (time.strftime(pattern, time.gmtime(t)) for pattern, t in (
+            ('%y%m%d', self.start), ('%H%M%S', self.start), ('%H%M%S', self.start + self.seconds - 1)))
+        return f'{0:016}-{day}-{a}-{b}-{0:04}{self.channel:02}000070{extension}'
+
     def save(self, folder, name=None):
-        os.makedirs(folder, exist_ok=True)
-        path = os.path.join(folder, name or self.file_name())
-        with open(path, 'xb') as f:
-            f.write(self.to_dhav())
-        return path
+        return write_file(folder, name or self.file_name(), self.to_dhav())
+
+    def save_dc(self, folder, name=None):
+        return write_file(folder, name or self.dc_name(), self.to_dc())
+
+
+def write_file(folder, name, data):
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, name)
+    with open(path, 'xb') as f:
+        f.write(data)
+    return path
+
+
+# ---------------------------------------------------------------- numbered files
+
+VOLUME_BLOCK, VOLUME_DATA = 4 << 20, 4096
+
+
+def volume_block(video, data, index, recording, sequence, date=None, kind=7):
+    """One block: a header with its CRC-32, then the frames."""
+    header = struct.pack('<IH6sB5xH2xIH', sequence, kind, pack_bytes(date or video.start), video.channel - 1,
+                         recording, 1, index)
+    header += struct.pack('<I', zlib.crc32(header))
+    return (header.ljust(VOLUME_DATA, b'\0') + data).ljust(VOLUME_BLOCK, b'\0')
+
+
+def volume_blocks(video, recording, sequence=0, leftover=b''):
+    """The blocks of one video. `leftover`: old data after its end."""
+    data, size = video.to_dc(), VOLUME_BLOCK - VOLUME_DATA
+    parts = [data[i:i + size] for i in range(0, len(data), size)]
+    parts[-1] = (parts[-1] + leftover)[:size]
+    step = video.seconds / (len(data) / size)
+    return [volume_block(video, part, i, recording, sequence + i, video.start + int(i * step))
+            for i, part in enumerate(parts)]
+
+
+def write_volume(folder, blocks, per_file=2):
+    """0001.dav, 0002.dav... with the blocks in this order."""
+    for n, i in enumerate(range(0, len(blocks), per_file), 1):
+        write_file(folder, f'{n:04}.dav', b''.join(blocks[i:i + per_file]))
 
 
 # ---------------------------------------------------------------- SD card

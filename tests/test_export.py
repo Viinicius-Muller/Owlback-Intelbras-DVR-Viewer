@@ -16,7 +16,7 @@ class ExportTestCase(FolderTestCase):
             video.save(os.path.join(self.source, video.vehicle))
         return FolderLibrary(self.source)
 
-    def download(self, library, file_format='dav'):
+    def download(self, library, file_format='original'):
         job = Download(library, library.recordings, file_format, self.dest)
         job.check()
         job.run()
@@ -95,11 +95,11 @@ class DavDownloadTest(ExportTestCase):
     def test_refuses_the_open_folder(self):
         library = self.library(Video())
         with self.assertRaisesRegex(RecordingError, 'dentro da pasta aberta'):
-            Download(library, library.recordings, 'dav', self.source).check()
+            Download(library, library.recordings, 'original', self.source).check()
 
     def test_refuses_when_it_does_not_fit(self):
         library = self.library(Video())
-        job = Download(library, library.recordings, 'dav', self.dest)
+        job = Download(library, library.recordings, 'original', self.dest)
         job.total_bytes = 1 << 60
         with self.assertRaisesRegex(RecordingError, 'Não cabe'):
             job.check()
@@ -118,7 +118,7 @@ class DavDownloadTest(ExportTestCase):
 
     def test_cancel_leaves_nothing_partial(self):
         library = self.library(Video())
-        job = Download(library, library.recordings, 'dav', self.dest)
+        job = Download(library, library.recordings, 'original', self.dest)
         with mock.patch.object(job, 'advance', side_effect=lambda _: job.cancel()):
             job.run()
         self.assertEqual((job.state, files_in(self.dest)), ('cancelled', []))

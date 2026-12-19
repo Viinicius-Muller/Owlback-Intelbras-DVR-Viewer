@@ -95,12 +95,12 @@ class ServerTest(FolderTestCase):
         old = self.get_json('/api/library')['key']
         self.app.open_folder(self.source)
         self.assert_refused(409, self.get, '/api/segment', lib=old, id=0, t=START, epoch=START)
-        self.assert_refused(409, self.post, '/api/estimate', {'lib': old, 'ids': [0], 'format': 'dav'})
+        self.assert_refused(409, self.post, '/api/estimate', {'lib': old, 'ids': [0], 'format': 'original'})
 
     def test_window_counts_while_a_folder_is_being_read(self):
         reading, finish = threading.Event(), threading.Event()
 
-        def slow_scan(folder):
+        def slow_scan(folder, progress):
             reading.set()
             finish.wait(10)
             return FolderLibrary(folder)
@@ -116,6 +116,20 @@ class ServerTest(FolderTestCase):
             scan.join()
         self.assertFalse(closes)
 
+    def test_scan_progress_and_stopping(self):
+        states = []
+
+        def slow_scan(folder, progress):
+            progress(3, 10)
+            states.append(self.get_json('/api/scan'))
+            self.app.closing = True
+            progress(4, 10)
+        with mock.patch.object(server, 'FolderLibrary', slow_scan):
+            with self.assertRaises(RecordingError):
+                self.app.open_folder(self.source)
+        self.assertEqual(states, [{'done': 3, 'total': 10}])
+        self.assertEqual(self.get_json('/api/scan'), {'done': 0, 'total': 0})
+
     def test_closes_after_the_window(self):
         self.app.close_after = 0
         self.assertTrue(self.app.should_close())
@@ -128,7 +142,7 @@ class ServerTest(FolderTestCase):
 
     def test_download(self):
         library = self.get_json('/api/library')
-        wanted = {'lib': library['key'], 'ids': [0, 1], 'format': 'dav'}
+        wanted = {'lib': library['key'], 'ids': [0, 1], 'format': 'original'}
         estimate = self.post('/api/estimate', wanted)
         self.assertEqual((estimate['count'], estimate['have']), (2, 0))
         key = self.post('/api/download', wanted)['key']

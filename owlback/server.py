@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlparse
 
 from owlback import mp4
 from owlback.config import CONFIG_FILE, WEB_FOLDER, Settings
-from owlback.export import Download, Export
+from owlback.export import DOWNLOAD_FORMATS, Download, Export
 from owlback.folder_picker import pick_folder
 from owlback.formats import dhfs
 from owlback.formats.base import SEGMENT_SECONDS, NoVideoError, RecordingError
@@ -41,9 +41,10 @@ class App:
             self.settings.folder = folder
         self.library = None
         self.scan_lock, self.picker_lock = threading.Lock(), threading.Lock()
+        self.scan = 0, 0            # files read and total, while a folder that takes long is being read
         self.jobs, self.jobs_lock = {}, threading.Lock()
         self.windows, self.windows_lock = 0, threading.Lock()
-        self.close_after = time.monotonic() + STARTUP_TIMEOUT
+        self.close_after, self.closing = time.monotonic() + STARTUP_TIMEOUT, False
 
     # ------------------------------------------------ recordings
 
@@ -52,8 +53,19 @@ class App:
             if self.library is None:
                 if not os.path.isdir(self.settings.folder):
                     raise RecordingError(f'A pasta não existe: {self.settings.folder}')
-                self.library = FolderLibrary(self.settings.folder)
+                self.library = self.read_folder(self.settings.folder)
             return self.library
+
+    def read_folder(self, folder):
+        try:
+            return FolderLibrary(folder, self.report_scan)
+        finally:
+            self.scan = 0, 0
+
+    def report_scan(self, done, total):
+        if self.closing:
+            raise RecordingError('O leitor foi fechado')
+        self.scan = done, total
 
     def library_of(self, key):
         library = self.library
@@ -62,7 +74,7 @@ class App:
         return library
 
     def open_folder(self, folder):
-        self.library = FolderLibrary(folder)
+        self.library = self.read_folder(folder)
         self.settings.folder = folder
         self.settings.save(self.config)
 
@@ -198,6 +210,10 @@ class Handler(BaseHTTPRequestHandler):
     def get_library(self, _):
         self.reply_json({**self.app.current_library().to_json(), 'dest': self.app.settings.dest})
 
+    def get_scan(self, _):
+        done, total = self.app.scan
+        self.reply_json({'done': done, 'total': total})
+
     def get_segment(self, query):
         """Video from a time (t) or, to continue, from the position given by the previous segment (off)."""
         recording = find_recordings(self.app.library_of(query['lib']), [query['id']])[0]
@@ -228,7 +244,7 @@ class Handler(BaseHTTPRequestHandler):
     def post_folder(self, _):
         """Choose the folder with the recordings. An empty path means the user gave up."""
         settings = self.app.settings
-        path = self.pick('Pasta com as gravações .dav', os.path.dirname(settings.folder))
+        path = self.pick('Pasta com as gravações', os.path.dirname(settings.folder))
         if path:
             self.app.open_folder(path)
         self.reply_json({'path': path})
@@ -264,7 +280,7 @@ class Handler(BaseHTTPRequestHandler):
             lambda: Export(cameras, start, end, self.app.destination()))})
 
     def download(self, data):
-        if data['format'] not in ('dav', 'mp4'):
+        if data['format'] not in DOWNLOAD_FORMATS:
             raise ValueError('format')
         library = self.app.library_of(data['lib'])
         return Download(library, find_recordings(library, data['ids']), data['format'], self.app.destination())
@@ -303,6 +319,7 @@ ROUTES = {
     ('GET', '/'): Handler.get_page,
     ('GET', '/api/alive'): Handler.get_alive,
     ('GET', '/api/library'): Handler.get_library,
+    ('GET', '/api/scan'): Handler.get_scan,
     ('GET', '/api/segment'): Handler.get_segment,
     ('GET', '/api/job'): Handler.get_job,
     ('POST', '/api/folder'): Handler.post_folder,
@@ -330,6 +347,7 @@ def close_when_unused(app, server):
     """Stop once the window is closed and no job is running."""
     while not app.should_close():
         time.sleep(HEARTBEAT)
+    app.closing = True
     server.shutdown()
 
 

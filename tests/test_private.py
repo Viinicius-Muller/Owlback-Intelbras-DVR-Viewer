@@ -1,10 +1,12 @@
 """Tests with real recordings, which are private and not part of the repository.
 
-Set OWLBACK_TEST_FOLDER to the reference folder; without it they are skipped.
-The card tests run when a recorder card is connected. Everything is read-only.
+Set OWLBACK_TEST_FOLDER to the reference folder, and OWLBACK_TEST_OTHERS to folders
+with .264 or numbered .dav files, separated by ";". Without them the tests are
+skipped. The card tests run when a recorder card is connected. Everything is read-only.
 """
 import filecmp
 import os
+import random
 import tempfile
 import time
 import unittest
@@ -18,6 +20,7 @@ from support import files_in, needs_ffmpeg, probe, read_all
 
 FOLDER = os.environ.get('OWLBACK_TEST_FOLDER', '')
 LIBRARY = FolderLibrary(FOLDER) if FOLDER else None
+OTHERS = [folder for folder in os.environ.get('OWLBACK_TEST_OTHERS', '').split(os.pathsep) if folder]
 CARDS = dhfs.find_cards()
 needs_recordings = unittest.skipUnless(FOLDER, 'OWLBACK_TEST_FOLDER is not set')
 needs_card = unittest.skipUnless(CARDS, 'no recorder card connected')
@@ -141,11 +144,11 @@ class DownloadTest(unittest.TestCase):
 
     def test_dav_is_identical(self):
         with tempfile.TemporaryDirectory() as folder:
-            job = self.download(folder, 'dav')
+            job = self.download(folder, 'original')
             self.assertEqual((job.state, job.saved, job.failures), ('done', 4, []))
             for item in job.items:
                 self.assertTrue(filecmp.cmp(item.recording.path, item.path, shallow=False))
-            self.assertEqual(self.download(folder, 'dav').skipped, 4)
+            self.assertEqual(self.download(folder, 'original').skipped, 4)
 
     def test_mp4_has_every_frame(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -160,18 +163,18 @@ class DownloadTest(unittest.TestCase):
 
     def test_same_name_from_another_vehicle_is_not_skipped(self):
         first, second = self.recordings[:2]
-        for file_format in ('dav', 'mp4'):
+        for file_format in ('original', 'mp4'):
             with tempfile.TemporaryDirectory() as folder:
                 path = self.download(folder, file_format, [first]).items[0].path
                 os.remove(path)
                 os.rename(self.download(folder, file_format, [second]).items[0].path, path)
                 job = self.download(folder, file_format, [first])
-                self.assertEqual((job.saved, job.items[0].path), (1, f'{path[:-4]} (2).{file_format}'))
+                self.assertEqual((job.saved, job.items[0].path), (1, f'{path[:-4]} (2){path[-4:]}'))
                 self.assertEqual(self.download(folder, file_format, [first]).skipped, 1)
 
     def test_cancel_leaves_nothing_partial(self):
         biggest = max(LIBRARY.recordings, key=lambda r: r.size)
-        for file_format in ('dav', 'mp4'):
+        for file_format in ('original', 'mp4'):
             with tempfile.TemporaryDirectory() as folder:
                 job = Download(LIBRARY, [biggest], file_format, folder)
                 job.start()
@@ -180,6 +183,54 @@ class DownloadTest(unittest.TestCase):
                 job.cancel()
                 job.thread.join()
                 self.assertEqual((job.state, files_in(folder)), ('cancelled', []))
+
+
+@unittest.skipUnless(OTHERS, 'OWLBACK_TEST_OTHERS is not set')
+@needs_ffmpeg
+class OtherFormatsTest(unittest.TestCase):
+    SECONDS = 10
+    MAX_COPY = 600 * MEGABYTE
+
+    def test_folders(self):
+        for folder in OTHERS:
+            with self.subTest(folder):
+                library = FolderLibrary(folder)
+                groups = {}
+                for recording in library.recordings:
+                    kind = recording.channel, bool(recording.originals()[0].file_name)
+                    if recording.end - recording.start > 3 * self.SECONDS:
+                        groups.setdefault(kind, []).append(recording)
+                self.assertTrue(groups)
+                for own in groups.values():
+                    self.check_export(library, random.choice(own))
+                self.check_copy(library)
+
+    def check_export(self, library, recording):
+        with recording.open() as source:            # in the middle, where there is video
+            start = source.read_at_time((recording.start + recording.end) / 2, seconds=self.SECONDS).start
+        with tempfile.TemporaryDirectory() as folder:
+            job = Export({recording.channel: [recording]}, start, start + self.SECONDS, folder)
+            job.run()
+            self.assertEqual((job.state, job.error, len(job.outputs)), ('done', '', 1), recording.location)
+            video, duration, errors = probe(job.outputs[0])
+            self.assertEqual(errors, '', recording.location)
+            self.assertGreater(int(video['nb_read_frames']), 0)     # an event may end right there
+            self.assertLess(duration, self.SECONDS + 3)
+
+    def check_copy(self, library):
+        recording = min(library.recordings, key=lambda r: abs(r.originals()[0].size - 50 * MEGABYTE))
+        original = recording.originals()[0]
+        if original.size > self.MAX_COPY:
+            return
+        with tempfile.TemporaryDirectory() as folder:
+            job = Download(library, [recording], 'original', folder)
+            job.run()
+            self.assertEqual((job.state, job.failures), ('done', []))
+            if original.file_name:
+                self.assertTrue(filecmp.cmp(original.location, job.items[0].path, shallow=False))
+            saved = FolderLibrary(folder).recordings
+            self.assertEqual({r.channel for r in saved}, {recording.channel})
+            self.assertLess(abs(min(r.start for r in saved) - original.start), 60)
 
 
 @needs_card
@@ -205,7 +256,7 @@ class CardTest(unittest.TestCase):
         for is_secondary in (False, True):
             recording = self.smallest(is_secondary)
             with tempfile.TemporaryDirectory() as folder:
-                job = Download(self.library, [recording], 'dav', folder)
+                job = Download(self.library, [recording], 'original', folder)
                 job.run()
                 self.assertEqual((job.state, job.failures), ('done', []))
                 saved, = FolderLibrary(folder).recordings
@@ -216,7 +267,7 @@ class CardTest(unittest.TestCase):
     @needs_ffmpeg
     def test_same_name_from_another_card_is_not_skipped(self):
         recording = self.smallest()
-        for file_format in ('dav', 'mp4'):
+        for file_format in ('original', 'mp4'):
             with tempfile.TemporaryDirectory() as folder:
                 Download(self.library, [recording], file_format, folder).run()
                 again = Download(self.library, [recording], file_format, folder)
@@ -225,10 +276,10 @@ class CardTest(unittest.TestCase):
                 with open(path, 'wb') as f:
                     f.write(bytes(MEGABYTE))
                 other = Download(self.library, [recording], file_format, folder)
-                self.assertEqual((other.skipped, other.items[0].path), (0, f'{path[:-4]} (2).{file_format}'))
+                self.assertEqual((other.skipped, other.items[0].path), (0, f'{path[:-4]} (2){path[-4:]}'))
 
     def test_secondary_streams(self):
         for recording in self.library.recordings:
             self.assertIn(recording.channel % dhfs.SECONDARY, range(1, 17))
-            self.assertEqual({piece.video.is_main for piece in recording.pieces},
-                             {recording.channel < dhfs.SECONDARY})
+            self.assertEqual({piece.video.channel for piece in recording.pieces},
+                             {recording.channel})

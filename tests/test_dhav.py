@@ -4,7 +4,7 @@ import unittest
 
 from owlback import mp4
 from owlback.formats import dhav
-from owlback.formats.base import NoVideoError, RecordingError
+from owlback.formats.base import H265Error, NoVideoError, RecordingError
 from support import FolderTestCase, needs_ffmpeg, probe, read_all
 from synthetic import FPS, H265, HEIGHT, START, WIDTH, Video
 
@@ -93,8 +93,10 @@ class ReadingTest(unittest.TestCase):
             source.read_segment(first.next_position)
 
     def test_not_h264(self):
-        with self.assertRaisesRegex(RecordingError, 'H.264'):
+        with self.assertRaisesRegex(H265Error, 'formato original'):
             open_video(codec=H265).read_segment(0)
+        with self.assertRaisesRegex(RecordingError, 'H.264'):
+            open_video(codec=5).read_segment(0)
 
     def test_nothing_readable(self):
         with self.assertRaises(NoVideoError):

@@ -42,23 +42,23 @@ class CardTest(FolderTestCase):
 
     def test_download_opens_as_a_folder(self):
         library = self.card([Video(seconds=60)])
-        job = Download(library, library.recordings, 'dav', self.dest)
+        job = Download(library, library.recordings, 'original', self.dest)
         job.run()
         self.assertEqual((job.state, job.failures), ('done', []))
         self.assertEqual(os.listdir(self.dest), ['Canal1_20260310080000_20260310080100.dav'])
         self.assertEqual(self.count_frames(FolderLibrary(self.dest).recordings[0]), 60 * FPS)
-        self.assertEqual(Download(library, library.recordings, 'dav', self.dest).skipped, 1)
+        self.assertEqual(Download(library, library.recordings, 'original', self.dest).skipped, 1)
 
     def test_finds_downloads_of_older_versions(self):
         library = self.card([Video(seconds=60)])
         name = 'Canal1_CARTAO_20260310080000_20260310080100.dav'
         for former in (name, os.path.join('CARTAO', '2026-03-10', name)):
-            job = Download(library, library.recordings, 'dav', self.dest)
+            job = Download(library, library.recordings, 'original', self.dest)
             job.run()
             old = os.path.join(self.dest, former)
             os.makedirs(os.path.dirname(old), exist_ok=True)
             os.rename(job.items[0].path, old)
-            again = Download(library, library.recordings, 'dav', self.dest)
+            again = Download(library, library.recordings, 'original', self.dest)
             self.assertEqual((again.skipped, again.items[0].path), (1, old))
             os.remove(old)
 

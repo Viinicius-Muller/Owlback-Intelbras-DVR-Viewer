@@ -7,16 +7,21 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
-from owlback.formats import dhav
+from owlback.formats import block_volume, dhav, h264_file
+from owlback.formats.hourly import Video, join_by_hour
+from owlback.index_cache import FolderIndex
 from owlback.timestamps import DAY, format_stamp
 
 PLATE = re.compile(r'(?<![A-Z0-9])[A-Z]{3}-?\d[A-Z0-9]\d{2}(?![A-Z0-9])', re.I)
-UNSUPPORTED_EXTENSIONS = {'.264': 'Arquivos .264 ainda não são suportados'}
+RECORDER_EXTENSIONS = {dhav.EXTENSION, h264_file.EXTENSION}
+COMMON_EXTENSIONS = {'.mp4', '.avi', '.mkv', '.mov'}
+COMMON = 'Vídeos comuns (.mp4, .avi…), que abrem em qualquer outro player'
 EMPTY = 'Arquivos vazios (0 bytes)'
-UNKNOWN = 'Arquivos .dav em um formato não suportado'
+UNKNOWN = 'Arquivos {} sem vídeo em um formato conhecido'
 UNREADABLE = 'Arquivos que não puderam ser lidos'
 MAX_LISTED = 300                # unsupported files sent to the page, for each reason
 RECENT_SLOTS = 12
+MAX_OVERLAP = 60                # seconds that a recorder repeats between one video and the next
 
 
 @dataclass
@@ -45,8 +50,6 @@ class Slot:
 class Library(ABC):
     """Recordings in order; the id of each one is its position in the list."""
 
-    copies_are_files = True     # each recording is a file that can be copied with its own name
-
     def __init__(self, folder):
         self.folder = folder
         self.key = secrets.token_hex(6)     # ids only make sense together with it
@@ -68,61 +71,99 @@ class Library(ABC):
         """Where older versions saved it, relative to the destination."""
 
     def slots(self):
-        slots = []
+        groups, slots = {}, []
         for recording in self.recordings:
-            slot = next((s for s in reversed(slots[-RECENT_SLOTS:]) if s.fits(recording)), None)
+            if recording.group is not None:
+                slot = groups.get(recording.group)
+            else:
+                slot = next((s for s in reversed(slots[-RECENT_SLOTS:]) if s.fits(recording)), None)
             if slot:
                 slot.add(recording)
+                continue
+            slot = Slot(recording.start, recording.end, {recording.channel: recording})
+            if recording.group is not None:
+                groups[recording.group] = slot
             else:
-                slots.append(Slot(recording.start, recording.end, {recording.channel: recording}))
-        return sorted(slots, key=lambda s: s.start)
+                slots.append(slot)
+        return sorted([*slots, *groups.values()], key=lambda s: s.start)
 
     def to_json(self):
         return {'key': self.key, 'folder': self.folder, 'total': len(self.recordings),
                 'channels': sorted({r.channel for r in self.recordings}),
+                'originals': sorted({r.extension.lower() for r in self.recordings}),
                 'unsupported': [{'reason': reason, 'count': len(paths), 'paths': sorted(paths)[:MAX_LISTED]}
                                 for reason, paths in sorted(self.unsupported.items())],
                 'slots': [slot.to_json() for slot in self.slots()]}
 
 
 class FolderLibrary(Library):
-    def __init__(self, folder):
+    def __init__(self, folder, progress=lambda done, total: None):
         super().__init__(folder)
-        other_names = []
-        for path, size in walk_files(folder):
+        self.videos = defaultdict(list)         # recorder -> videos to be joined by hour
+        numbered, others = self.sort_files()
+        self.add_others(others)
+        for own_folder, paths in numbered.items():
+            self.videos[own_folder, 'numbered'] = self.read_numbered(own_folder, sorted(paths), progress)
+        for recorder, own in self.videos.items():
+            for i, compatible in enumerate(split_conflicts(own)):
+                self.recordings += join_by_hour(compatible, (recorder, i))
+        self.number(lambda r: (r.start, r.channel, r.location))
+
+    def sort_files(self):
+        """({folder: numbered files}, [(path, size)] of those that have to be identified)"""
+        numbered, others = defaultdict(list), []
+        for path, size in walk_files(self.folder):
             name = os.path.basename(path)
             extension = os.path.splitext(name)[1].lower()
-            if extension in UNSUPPORTED_EXTENSIONS:
-                self.reject(path, UNSUPPORTED_EXTENSIONS[extension])
-            elif extension != dhav.EXTENSION:
+            if extension in COMMON_EXTENSIONS:
+                self.reject(path, COMMON)
+            elif extension not in RECORDER_EXTENSIONS:
                 continue
             elif not size:
                 self.reject(path, EMPTY)
             elif description := dhav.describe_name(name):
                 self.recordings.append(dhav.DavFile(*description, path, size))
+            elif block_volume.is_numbered(name, size):
+                numbered[os.path.dirname(path)].append(path)
             else:
-                other_names.append((path, size))
-        self.add_by_content(other_names)
-        self.number(lambda r: (r.start, r.channel, r.path))
+                others.append((path, size))
+        return numbered, others
 
-    def add_by_content(self, files):
+    def add_others(self, files):
         with ThreadPoolExecutor(8) as pool:
-            for (path, size), found in zip(files, pool.map(describe_or_reason, files)):
+            for (path, _), found in zip(files, pool.map(identify, files)):
                 if isinstance(found, str):
                     self.reject(path, found)
+                elif isinstance(found, Video):
+                    self.videos[h264_file.recorder_folder(path)].append(found)
                 else:
-                    self.recordings.append(dhav.DavFile(*found, path, size))
+                    self.recordings.append(found)
+
+    def read_numbered(self, folder, paths, progress):
+        saved = FolderIndex(folder, paths)
+        rows = saved.load()
+        if rows is not None:
+            return block_volume.from_rows(rows, paths)
+        videos, unreadable = block_volume.read_videos(paths, progress)
+        for path in unreadable:
+            self.reject(path, UNREADABLE)
+        if not videos:
+            for path in set(paths) - set(unreadable):
+                self.reject(path, unknown(path))
+        elif not unreadable:
+            saved.save(block_volume.to_rows(videos, paths))
+        return videos
 
     def reject(self, path, reason):
         self.unsupported[reason].append(os.path.relpath(path, self.folder))
 
     def vehicle(self, recording):
         """The plate found in the folder names, or the name of the open folder."""
-        plates = PLATE.findall(os.path.dirname(recording.path))
+        plates = PLATE.findall(os.path.dirname(recording.location))
         return plates[-1].upper() if plates else os.path.basename(self.folder.rstrip('\\/')) or 'Gravações'
 
     def base_name(self, recording):
-        standard = dhav.STANDARD_NAME.match(os.path.basename(recording.path))
+        standard = dhav.STANDARD_NAME.match(recording.file_name)
         middle = standard[2] if standard else self.vehicle(recording).replace('_', '-')
         return '_'.join(filter(None, [f'Canal{recording.channel}', middle,
                                       format_stamp(recording.start), format_stamp(recording.end)]))
@@ -131,12 +172,40 @@ class FolderLibrary(Library):
         return [os.path.join(self.vehicle(recording), format_stamp(recording.start, DAY), name)]
 
 
-def describe_or_reason(file):
-    """(channel, start, end), or the reason why the file cannot be used."""
+def unknown(path):
+    return UNKNOWN.format(os.path.splitext(path)[1].lower())
+
+
+def identify(file):
+    """The DavFile or H264File, or the reason why the file cannot be used."""
+    path, size = file
     try:
-        return dhav.describe_content(file[0]) or UNKNOWN
+        if video := h264_file.find_by_name(path, size):
+            return video
+        if description := dhav.describe_content(path):
+            return dhav.DavFile(*description, path, size)
+        return h264_file.find_by_content(path, size) or unknown(path)
     except OSError:
         return UNREADABLE
+
+
+def split_conflicts(videos):
+    """Lists in which every camera has a single video at a time.
+
+    The same camera twice means a copy, or files of another recorder in the same
+    folder. Each list is shown on its own, so nothing is hidden.
+    """
+    lists = []                  # [(videos, {channel: end of its last one})]
+    for video in sorted(videos, key=lambda v: (v.start, v.channel, v.location)):
+        for own, ends in lists:
+            if min(video.end, ends.get(video.channel, video.start)) - video.start <= MAX_OVERLAP:
+                break
+        else:
+            own, ends = [], {}
+            lists.append((own, ends))
+        own.append(video)
+        ends[video.channel] = max(video.end, ends.get(video.channel, video.end))
+    return [own for own, _ in lists]
 
 
 def walk_files(folder):
