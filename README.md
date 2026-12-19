@@ -4,7 +4,7 @@
 
 # Owlback
 
-A modern viewer for Intelbras vehicle DVR recordings. It plays every camera in sync, reads the recorder's SD card directly, and saves footage as `.dav` or `.mp4`.
+A modern viewer for Intelbras vehicle DVR recordings. It plays every camera in sync, reads the recorder's SD card directly, and saves footage in the original format or as `.mp4`.
 
 > Independent project, not affiliated with or endorsed by Intelbras.
 
@@ -39,7 +39,7 @@ Both card tests used the same 128 GB card, full of Intelbras recordings. These a
 **Saving**
 
 - Export a clip to MP4, one file per camera, without re-encoding the video
-- Download whole days, choosing the cameras, as `.dav` (original data) or `.mp4`
+- Download whole days, choosing the cameras, in the original format (identical copy) or as `.mp4`
 - Shows the estimated size and free disk space first
 - Skips recordings already saved, so an interrupted download can be continued
 
@@ -57,8 +57,9 @@ Both card tests used the same 128 GB card, full of Intelbras recordings. These a
 | MVD 1404 and MVD 5404 GW | Likely to work, not tested yet |
 | Other recorders using `.dav` files in the DHAV format | May work |
 | Intelbras SD card (DHFS 4.1) | Works, tested with one card |
-| `.264` files and numbered `.dav` files (`0001.dav`) | Not supported yet |
-| H.265 video | Not supported |
+| Intelbras `.264` files, also when renamed to `.dav` | Works, tested with 24 vehicles |
+| Numbered `.dav` files (`0001.dav`, `0002.dav`…), a copy of the recorder's disk | Works, tested with 8 vehicles |
+| H.265 video | Not played, but identified; it can be downloaded in the original format |
 
 ## Getting started
 
@@ -83,7 +84,7 @@ The folder is optional. Owlback stops by itself shortly after you close its wind
 
 The interface is in Portuguese for now, so the button names below are followed by their meaning.
 
-**Open a folder:** click **Abrir pasta** (Open folder) and choose the folder with the `.dav` files. Subfolders are included. Then pick a day and a time in the list.
+**Open a folder:** click **Abrir pasta** (Open folder) and choose the folder with the `.dav` or `.264` files. Subfolders are included. Then pick a day and a time in the list. A folder with numbered files (`0001.dav`…) can take a few minutes the first time, with the progress on the screen; after that it opens in seconds.
 
 **Open an SD card:** connect the card and click **Carregar Cartão SD** (Load SD card).
 
@@ -114,28 +115,30 @@ The interface is in Portuguese for now, so the button names below are followed b
 
 | Problem | What to do |
 |---|---|
-| "ffmpeg não encontrado" (ffmpeg not found) | Install ffmpeg as described above, or download as `.dav` |
+| "ffmpeg não encontrado" (ffmpeg not found) | Install ffmpeg as described above, or download in the original format |
 | The card is not found | Reconnect it and try again; click Cancel if Windows offers to format it |
-| The folder shows no recordings | Check that it has `.dav` files. Files that cannot be opened are listed under "Outros" (Others), with the reason |
-| "Codec de vídeo não suportado" (unsupported video codec) | The recording is not H.264; it can still be downloaded as `.dav` |
+| The folder shows no recordings | Check that it has `.dav` or `.264` files. Files that cannot be opened are listed under "Outros" (Others), with the reason |
+| "Este vídeo usa H.265" (this video uses H.265) or "Codec de vídeo não suportado" (unsupported video codec) | The recording is not H.264; it can still be downloaded in the original format |
 
 ### Known limitations
 
-- There is no sound yet, in playback or in MP4 files. Downloading as `.dav` keeps the original audio.
+- There is no sound yet, in playback or in MP4 files. Downloading in the original format keeps the audio.
+- `.264` files usually hold a whole day, and downloading them in the original format saves the whole file. As `.mp4`, each hour becomes one file.
+- Numbered files have no original file for each recording, so they are saved as `.264`, which Owlback opens.
 - Above 8×, only key frames are shown.
 
 ## Tech stack
 
 - **Server:** Python 3.12, standard library only (`http.server`, `ctypes`, `tkinter`)
 - **Interface:** plain HTML, CSS and JavaScript, with video through Media Source Extensions
-- **Video:** built-in DHAV and DHFS 4.1 readers, and an MP4 packager that does not re-encode
+- **Video:** built-in readers for all the recorder formats, and an MP4 packager that does not re-encode
 - **MP4 files:** ffmpeg, in copy mode
 
 There is no framework and no build step.
 
 ```
 Owlback.pyw            opens the window
-owlback/formats/       recording formats: .dav (DHAV) and SD card (DHFS 4.1)
+owlback/formats/       recording formats: .dav (DHAV), SD card (DHFS 4.1), .264 and numbered .dav
 owlback/library.py     list of recordings
 owlback/export.py      clips and downloads
 owlback/mp4.py         MP4 packager
@@ -157,8 +160,8 @@ They use small synthetic recordings and run on any PC. A few extra tests use pri
 
 - [x] Split the server and interface into smaller modules
 - [x] Tests with synthetic recordings that run on any PC
-- [ ] Support for `.264` files and numbered `.dav` files
-- [ ] List unsupported files with the reason
+- [x] Support for `.264` files and numbered `.dav` files
+- [x] List unsupported files with the reason
 - [ ] Sound in playback and in MP4 files
 - [ ] Interface in English
 - [ ] Settings, including keeping the PC awake during downloads and sorting files into folders by date

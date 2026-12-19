@@ -4,7 +4,7 @@
 
 # Owlback
 
-Um visualizador moderno para gravações de DVR veicular Intelbras. Reproduz todas as câmeras em sincronia, lê o cartão SD do gravador diretamente e salva os vídeos em `.dav` ou `.mp4`.
+Um visualizador moderno para gravações de DVR veicular Intelbras. Reproduz todas as câmeras em sincronia, lê o cartão SD do gravador diretamente e salva os vídeos no formato original ou em `.mp4`.
 
 > Projeto independente, sem vínculo com a Intelbras nem aprovação dela.
 
@@ -39,7 +39,7 @@ Os dois testes de cartão usaram o mesmo cartão de 128 GB, cheio de gravações
 **Salvar vídeos**
 
 - Exporta um trecho para MP4, um arquivo por câmera, sem recomprimir o vídeo
-- Baixa dias inteiros, com escolha das câmeras, em `.dav` (dados originais) ou `.mp4`
+- Baixa dias inteiros, com escolha das câmeras, no formato original (cópia idêntica) ou em `.mp4`
 - Mostra antes o tamanho estimado e o espaço livre no disco
 - Pula as gravações já salvas, então um download interrompido pode ser continuado
 
@@ -57,8 +57,9 @@ Os dois testes de cartão usaram o mesmo cartão de 128 GB, cheio de gravações
 | MVD 1404 e MVD 5404 GW | Grande chance de funcionar, ainda não testados |
 | Outros gravadores com arquivos `.dav` no formato DHAV | Podem funcionar |
 | Cartão SD Intelbras (DHFS 4.1) | Funciona, testado com um cartão |
-| Arquivos `.264` e `.dav` numerados (`0001.dav`) | Ainda não suportados |
-| Vídeo H.265 | Não suportado |
+| Arquivos `.264` Intelbras, mesmo renomeados para `.dav` | Funcionam, testados com 24 veículos |
+| Arquivos `.dav` numerados (`0001.dav`, `0002.dav`…), cópia do disco do gravador | Funcionam, testados com 8 veículos |
+| Vídeo H.265 | Não é reproduzido, mas é identificado; pode ser baixado no formato original |
 
 ## Como começar
 
@@ -81,7 +82,7 @@ A pasta é opcional. O Owlback encerra sozinho pouco depois que a janela é fech
 
 ## Como usar
 
-**Abrir uma pasta:** clique em **Abrir pasta** e escolha a pasta com os arquivos `.dav`. As subpastas são incluídas. Depois, escolha um dia e um horário na lista.
+**Abrir uma pasta:** clique em **Abrir pasta** e escolha a pasta com os arquivos `.dav` ou `.264`. As subpastas são incluídas. Depois, escolha um dia e um horário na lista. Uma pasta com arquivos numerados (`0001.dav`…) pode levar alguns minutos na primeira vez, com o progresso na tela; depois disso, abre em segundos.
 
 **Abrir um cartão SD:** conecte o cartão e clique em **Carregar Cartão SD**.
 
@@ -112,28 +113,30 @@ A pasta é opcional. O Owlback encerra sozinho pouco depois que a janela é fech
 
 | Problema | O que fazer |
 |---|---|
-| "ffmpeg não encontrado" | Instale o ffmpeg como descrito acima ou baixe em `.dav` |
+| "ffmpeg não encontrado" | Instale o ffmpeg como descrito acima ou baixe no formato original |
 | O cartão não é encontrado | Reconecte e tente de novo; clique em Cancelar se o Windows pedir para formatar |
-| A pasta não mostra gravações | Confira se ela tem arquivos `.dav`. Os que não podem ser abertos aparecem em “Outros”, com o motivo |
-| "Codec de vídeo não suportado" | A gravação não é H.264; ainda é possível baixá-la em `.dav` |
+| A pasta não mostra gravações | Confira se ela tem arquivos `.dav` ou `.264`. Os que não podem ser abertos aparecem em “Outros”, com o motivo |
+| "Este vídeo usa H.265" ou "Codec de vídeo não suportado" | A gravação não é H.264; ainda é possível baixá-la no formato original |
 
 ### Limitações conhecidas
 
-- Ainda não há som, nem na reprodução nem nos arquivos MP4. O download em `.dav` mantém o áudio original.
+- Ainda não há som, nem na reprodução nem nos arquivos MP4. O download no formato original mantém o áudio.
+- Os arquivos `.264` costumam ter um dia inteiro, e o download no formato original salva o arquivo inteiro. Em `.mp4`, cada hora vira um arquivo.
+- Os arquivos numerados não têm um original para cada gravação, por isso são salvos em `.264`, que o Owlback abre.
 - Acima de 8×, só os quadros-chave são exibidos.
 
 ## Tecnologias
 
 - **Servidor:** Python 3.12, somente biblioteca padrão (`http.server`, `ctypes`, `tkinter`)
 - **Interface:** HTML, CSS e JavaScript puros, com vídeo por Media Source Extensions
-- **Vídeo:** leitores próprios de DHAV e DHFS 4.1 e um empacotador MP4 que não recomprime
+- **Vídeo:** leitores próprios de todos os formatos do gravador e um empacotador MP4 que não recomprime
 - **Arquivos MP4:** ffmpeg, em modo de cópia
 
 Não há framework nem etapa de build.
 
 ```
 Owlback.pyw            abre a janela
-owlback/formats/       formatos de gravação: .dav (DHAV) e cartão SD (DHFS 4.1)
+owlback/formats/       formatos de gravação: .dav (DHAV), cartão SD (DHFS 4.1), .264 e .dav numerado
 owlback/library.py     lista de gravações
 owlback/export.py      trechos e downloads
 owlback/mp4.py         empacotador MP4
@@ -155,8 +158,8 @@ Eles usam pequenas gravações sintéticas e rodam em qualquer PC. Alguns testes
 
 - [x] Dividir o servidor e a interface em módulos menores
 - [x] Testes com gravações sintéticas, que rodem em qualquer PC
-- [ ] Suporte a arquivos `.264` e `.dav` numerados
-- [ ] Listar os arquivos não suportados com o motivo
+- [x] Suporte a arquivos `.264` e `.dav` numerados
+- [x] Listar os arquivos não suportados com o motivo
 - [ ] Som na reprodução e nos arquivos MP4
 - [ ] Interface em inglês
 - [ ] Configurações, incluindo impedir a suspensão do PC durante downloads e separar os arquivos em pastas por data
