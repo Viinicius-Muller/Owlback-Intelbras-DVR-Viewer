@@ -37,7 +37,17 @@ function tick() {
   for (const tile of state.tiles) if (!tile.active && !tile.video.paused) tile.video.pause();
   const text = dateTime(state.clock);
   if ($('clock').textContent !== text) $('clock').textContent = text;
-  if (!isDragging) $('seek').value = state.clock;
+  if (!isDragging) moveBar(state.clock);
+}
+
+function moveBar(time) {
+  const bar = $('seek');
+  bar.value = time;
+  showPlayed(bar);
+}
+
+function showPlayed(bar) {
+  bar.style.setProperty('--played', (bar.value - bar.min) / (bar.max - bar.min) || 0);
 }
 
 /* ------------------------------------------------------------ playback */
@@ -80,7 +90,8 @@ export function openSlot(index, time, play = true) {
   state.clock = time ?? slot.start;
   $('empty').hidden = true;
   $('stop').disabled = false;
-  Object.assign($('seek'), {disabled: false, min: slot.start, max: slot.end, value: state.clock});
+  Object.assign($('seek'), {disabled: false, min: slot.start, max: slot.end});
+  moveBar(state.clock);
   $('t0').textContent = clockTime(slot.start);
   $('t1').textContent = clockTime(slot.end);
   for (const tile of state.tiles) tile.load(slot.cams[tile.channel], state.clock);
@@ -97,7 +108,7 @@ export function closeVideos() {
   state.solo = null;
   isDragging = false;
   $('seek').disabled = $('stop').disabled = true;
-  $('seek').value = $('seek').min;
+  moveBar($('seek').min);
   $('clock').textContent = NO_TIME;
   $('t0').textContent = $('t1').textContent = $('hover').textContent = '';
   $('empty').hidden = false;
@@ -161,6 +172,7 @@ export function startPlayer() {
   bar.oninput = () => {
     isDragging = true;
     hover.textContent = clockTime(+bar.value);
+    showPlayed(bar);
   };
   bar.onchange = () => {
     isDragging = false;
