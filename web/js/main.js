@@ -8,6 +8,8 @@ import {startGoTo} from './goto.js';
 import {loadInitialFolder, startLibrary} from './library.js';
 import {startList} from './list.js';
 import {closeVideos, openNeighbour, setSolo, setSpeed, startPlayer, step, togglePlaying} from './player.js';
+import {loadSettings, startSettings} from './settings.js';
+import {startSidebar, toggleSidebar} from './sidebar.js';
 import {state} from './state.js';
 
 const STEP = 10;                        // seconds
@@ -37,6 +39,7 @@ const SHORTCUTS = {
   arrowleft: () => step(-STEP),
   arrowright: () => step(STEP),
   f: toggleFullScreen,
+  l: toggleSidebar,
   0: () => setSolo(null),
   escape: () => $('fdrop').open = false,
 };
@@ -69,6 +72,9 @@ $('filters').addEventListener('click', event => {
 
 /* ------------------------------------------------------------ start */
 
+await loadSettings();
+startSidebar();
+startSettings();
 startPlayer();
 startList();
 startFilters();

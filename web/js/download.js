@@ -111,6 +111,7 @@ function showProgress(progress) {
   const percent = Math.floor(progress * 100) + '%';
   $('dbar').value = progress;
   $('download').style.setProperty('--p', percent);
+  $('download').dataset.percent = percent;
   $('dtext').textContent = 'Baixando ' + percent;
 }
 

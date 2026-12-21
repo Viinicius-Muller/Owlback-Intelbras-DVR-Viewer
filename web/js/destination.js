@@ -1,9 +1,11 @@
 // The folder where files are saved, shown in both dialogs.
 import {post} from './api.js';
 import {$, toast} from './dom.js';
+import {settings} from './settings.js';
 
 export function showDestination(path) {
-  $('edest').textContent = $('ddest').textContent = path;
+  settings.dest = path;
+  $('edest').textContent = $('ddest').textContent = $('cdest').textContent = path;
 }
 
 // Returns true if another folder was chosen.

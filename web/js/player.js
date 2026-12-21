@@ -1,6 +1,7 @@
 // Plays all cameras on one master clock.
 import {$} from './dom.js';
 import {clockTime, dateTime} from './format.js';
+import {reportPlaying} from './settings.js';
 import {currentSlot, passesFilters, selectionChanged, state} from './state.js';
 
 const TICK = 40;                        // milliseconds
@@ -53,7 +54,9 @@ function showPlayed(bar) {
 /* ------------------------------------------------------------ playback */
 
 export function setPlaying(playing) {
+  const wasPlaying = state.playing;
   state.playing = playing && Boolean(currentSlot());
+  if (state.playing !== wasPlaying) reportPlaying(state.playing);
   $('play').textContent = state.playing ? 'Pausar' : 'Reproduzir';
 }
 
