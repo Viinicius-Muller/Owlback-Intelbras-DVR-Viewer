@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlparse
 
 from owlback import keep_awake, mp4
 from owlback.config import CONFIG_FILE, WEB_FOLDER, Settings
-from owlback.export import DOWNLOAD_FORMATS, Download, Export
+from owlback.export import DOWNLOAD_FORMATS, Download, Export, save_picture
 from owlback.folder_picker import pick_folder
 from owlback.formats import dhfs
 from owlback.formats.base import SEGMENT_SECONDS, NoVideoError, RecordingError
@@ -21,6 +21,8 @@ from owlback.library import FolderLibrary
 
 CONTENT_TYPES = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript'}
 MAX_BODY = 1 << 20
+MAX_PICTURE = 64 << 20          # a snapshot, as PNG
+PNG_SIGNATURE = b'\x89PNG\r\n\x1a\n'
 MAX_EXPORT_SECONDS = 24 * 3600
 MAX_SCALE = 16
 HEARTBEAT = 2                   # seconds
@@ -161,7 +163,7 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         query = {name: values[0] for name, values in parse_qs(url.query).items()}
         size = int(self.headers.get('Content-Length') or 0)
-        if size > MAX_BODY:
+        if size > (MAX_PICTURE if url.path in RAW_BODY else MAX_BODY):
             self.close_connection = True
             return self.reply_error(413, 'Pedido grande demais')
         body = self.rfile.read(size)
@@ -173,7 +175,10 @@ class Handler(BaseHTTPRequestHandler):
         if not action:
             return self.reply_error(404, 'Não encontrado')
         try:
-            action(self, query if method == 'GET' else json.loads(body or b'{}'))
+            if method == 'GET':
+                action(self, query)
+            else:
+                action(self, {**query, 'body': body} if url.path in RAW_BODY else json.loads(body or b'{}'))
         except ConnectionError:
             self.close_connection = True
         except StaleLibraryError as e:
@@ -322,6 +327,13 @@ class Handler(BaseHTTPRequestHandler):
     def post_download(self, data):
         self.reply_json({'key': self.app.start_job(lambda: self.download(data))})
 
+    def post_snapshot(self, data):
+        """A PNG made by the page from the video, in the body; channel and time in the address."""
+        if not data['body'].startswith(PNG_SIGNATURE):
+            raise ValueError('png')
+        path = save_picture(data['body'], self.app.destination(), int(data['channel']), float(data['time']))
+        self.reply_json({'path': path})
+
     def post_cancel(self, data):
         self.app.jobs[data['key']].cancel()
         self.reply_json({})
@@ -363,7 +375,9 @@ ROUTES = {
     ('POST', '/api/estimate'): Handler.post_estimate,
     ('POST', '/api/download'): Handler.post_download,
     ('POST', '/api/cancel'): Handler.post_cancel,
+    ('POST', '/api/snapshot'): Handler.post_snapshot,
 }
+RAW_BODY = {'/api/snapshot'}
 
 
 class Server(ThreadingHTTPServer):

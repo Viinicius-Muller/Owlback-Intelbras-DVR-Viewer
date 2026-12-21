@@ -27,6 +27,7 @@ async function request(path, query, options) {
 
 export const get = (path, query = {}) => request(path, query, {});
 export const post = (path, body = {}) => request(path, {}, {method: 'POST', body: JSON.stringify(body)});
+export const postData = (path, query, data) => request(path, query, {method: 'POST', body: data});
 
 // Recording ids only make sense together with the key of the library they came from.
 export const postAboutLibrary = (path, body) => post(path, {lib: state.library.key, ...body});

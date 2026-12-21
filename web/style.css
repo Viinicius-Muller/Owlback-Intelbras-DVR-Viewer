@@ -28,7 +28,8 @@ aside{position:relative;grid-row:1/3;background:var(--panel);border-right:1px so
 .icons{display:flex;gap:8px}
 #collapse{flex:none}
 #collapse svg{transition:transform .15s}
-#order svg,.icon svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#snap{display:flex;align-items:center;gap:6px}
+#order svg,.icon svg,#snap svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 #days{overflow:auto;flex:1;padding:0 8px 16px}
 #days h2{position:sticky;top:0;z-index:1;background:var(--panel);font-size:13px;font-weight:600;color:var(--dim);margin:0;padding:12px 6px 6px}
 #days h2::first-letter{text-transform:uppercase}

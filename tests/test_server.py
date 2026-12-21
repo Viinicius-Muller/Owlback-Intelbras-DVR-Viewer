@@ -1,3 +1,4 @@
+import http.client
 import json
 import os
 import threading
@@ -10,7 +11,7 @@ from owlback import keep_awake, server
 from owlback.config import Settings
 from owlback.formats.base import RecordingError
 from owlback.library import FolderLibrary
-from support import FolderTestCase
+from support import FolderTestCase, read_file
 from synthetic import START, Video
 
 
@@ -170,6 +171,25 @@ class ServerTest(ServerTestCase):
             thread.join()
         release.set()
         self.assertEqual(sum(isinstance(result, str) for result in results), 1)
+
+    def post_picture(self, data, channel=2):
+        url = self.address('/api/snapshot', channel=channel, time=START + 61)
+        with urllib.request.urlopen(url, data) as reply:
+            return json.load(reply)['path']
+
+    def test_snapshot(self):
+        picture = server.PNG_SIGNATURE + b'picture'
+        first, second = self.post_picture(picture), self.post_picture(picture)
+        self.assertEqual(os.path.basename(first), 'Canal2_20260310_080101.png')
+        self.assertEqual(os.path.basename(second), 'Canal2_20260310_080101 (2).png')
+        self.assertEqual(read_file(first), picture)
+        self.assert_refused(400, self.post_picture, b'GIF89a')
+        connection = http.client.HTTPConnection('127.0.0.1', self.server.server_port)
+        self.addCleanup(connection.close)
+        connection.putrequest('POST', self.address('/api/snapshot', channel=2, time=START))
+        connection.putheader('Content-Length', str(server.MAX_PICTURE + 1))
+        connection.endheaders()
+        self.assertEqual(connection.getresponse().status, 413)
 
     def test_missing_folder_is_explained(self):
         app = server.App(os.path.join(self.source, 'missing'), self.config)

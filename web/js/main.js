@@ -9,6 +9,7 @@ import {loadInitialFolder, startLibrary} from './library.js';
 import {startList} from './list.js';
 import {closeVideos, openNeighbour, setSolo, setSpeed, startPlayer, step, togglePlaying} from './player.js';
 import {loadSettings, startSettings} from './settings.js';
+import {takeSnapshot} from './snapshot.js';
 import {startSidebar, toggleSidebar} from './sidebar.js';
 import {state} from './state.js';
 
@@ -28,6 +29,7 @@ $('next').onclick = () => openNeighbour(1);
 $('speed').onchange = event => setSpeed(+event.target.value);
 $('grid').onclick = () => setSolo(null);
 $('full').onclick = toggleFullScreen;
+$('snap').onclick = takeSnapshot;
 for (const button of document.querySelectorAll('[data-close]')) {
   button.onclick = () => button.closest('dialog').close();
 }
@@ -40,6 +42,7 @@ const SHORTCUTS = {
   arrowright: () => step(STEP),
   f: toggleFullScreen,
   l: toggleSidebar,
+  p: takeSnapshot,
   0: () => setSolo(null),
   escape: () => $('fdrop').open = false,
 };

@@ -180,6 +180,23 @@ def numbered_paths(base, extension):
         n += 1
 
 
+def save_picture(data, folder, channel, time):
+    """Save a snapshot without overwriting anything. Returns its path."""
+    base = os.path.join(folder, f"Canal{channel}_{format_stamp(time, '%Y%m%d_%H%M%S')}")
+    for path in numbered_paths(base, '.png'):
+        try:
+            f = open(path, 'xb')
+        except FileExistsError:
+            continue
+        try:
+            with f:
+                f.write(data)
+        except OSError:
+            os.remove(path)         # nothing half written stays
+            raise
+        return path
+
+
 def format_size(n):
     return (f'{n / (1 << 30):.1f} GB' if n >= 1 << 30 else f'{n / (1 << 20):.0f} MB').replace('.', ',')
 
