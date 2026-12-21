@@ -2,7 +2,7 @@
 import {followJob, post, postAboutLibrary} from './api.js';
 import {Calendar} from './calendar.js';
 import {chooseDestination} from './destination.js';
-import {$, checkedCameras, el, showCameraChecks, toast} from './dom.js';
+import {$, checkedCameras, el, showBar, showCameraChecks, toast} from './dom.js';
 import {plural, recordings, remaining, size} from './format.js';
 import {currentSlot, dayOf, hasRecordings, isInDays, state} from './state.js';
 
@@ -23,9 +23,10 @@ function wanted() {
   return {ids, format: $('dfmt').querySelector(':checked').value};
 }
 
-function showSummary(text, isError = false) {
+// kind: '', 'err' or 'loading'
+function showSummary(text, kind = '') {
   $('dsum').textContent = text;
-  $('dsum').className = isError ? 'err' : '';
+  $('dsum').className = kind;
 }
 
 function forgetEstimate() {
@@ -39,14 +40,14 @@ function estimate() {
   $('dgo').disabled = true;
   if (!choice.ids.length) return showSummary(whatIsMissing());
   const days = plural(calendar.chosen.size, 'dia', 'dias');
-  showSummary(`${days}, ${recordings(choice.ids.length)}. Calculando o tamanho…`);
+  showSummary(`${days}, ${recordings(choice.ids.length)}. Calculando o tamanho e o espaço livre…`, 'loading');
   estimateTimer = setTimeout(async () => {
     const isCurrent = () => number === estimateNumber && !job;
     try {
       const result = await postAboutLibrary('estimate', choice);
       if (isCurrent()) showEstimate(result, days);
     } catch (error) {
-      if (isCurrent()) showSummary(error.message, true);
+      if (isCurrent()) showSummary(error.message, 'err');
     }
   }, ESTIMATE_DELAY);
 }
@@ -65,7 +66,7 @@ function showEstimate({count, have, bytes, free}, days) {
   const fits = bytes <= free;
   const skipped = plural(have, 'já foi baixada e será pulada', 'já foram baixadas e serão puladas');
   showSummary(`${days}, ${recordings(count - have)}, cerca de ${size(bytes)}. ${fits ? '' : 'Não cabe no disco: '}`
-    + `Livre no disco: ${size(free)}.` + (have ? ` ${skipped}.` : ''), !fits);
+    + `Livre no disco: ${size(free)}.` + (have ? ` ${skipped}.` : ''), fits ? '' : 'err');
   $('dgo').disabled = !fits;
 }
 
@@ -109,7 +110,7 @@ export function updateDownloadButton() {
 
 function showProgress(progress) {
   const percent = Math.floor(progress * 100) + '%';
-  $('dbar').value = progress;
+  showBar($('dbar'), progress);
   $('download').style.setProperty('--p', percent);
   $('download').dataset.percent = percent;
   $('dtext').textContent = 'Baixando ' + percent;
@@ -117,6 +118,7 @@ function showProgress(progress) {
 
 function showStatus(status, startedAt) {
   showProgress(status.progress);
+  if (!status.bytes) return showSummary('Preparando o download…', 'loading');
   const elapsed = (performance.now() - startedAt) / 1000;
   const left = status.bytes ? elapsed * (status.total / status.bytes - 1) : 0;
   const prediction = elapsed > MIN_TIME_TO_PREDICT && left ? '. ' + remaining(left) : '';
@@ -138,6 +140,7 @@ async function download(event) {
   forgetEstimate();
   $('dmsg').replaceChildren();
   $('dgo').disabled = true;
+  showSummary('Preparando o download…', 'loading');
   try {
     job = (await postAboutLibrary('download', wanted())).key;
     setBusy(true);

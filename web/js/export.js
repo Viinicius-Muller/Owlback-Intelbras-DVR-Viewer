@@ -1,7 +1,7 @@
 // Marking a clip and exporting it to MP4.
 import {followJob, post, postAboutLibrary} from './api.js';
 import {chooseDestination} from './destination.js';
-import {$, checkedCameras, el, toast} from './dom.js';
+import {$, checkedCameras, el, showBar, toast} from './dom.js';
 import {dateTime, fromInput, toInput} from './format.js';
 import {currentSlot, events, hasRecordings, state} from './state.js';
 
@@ -41,7 +41,7 @@ function showMessages(lines, className) {
 
 function setBusy(isBusy) {
   $('ego').disabled = isBusy;
-  $('ebar').value = 0;
+  showBar($('ebar'), 0);
   $('ebar').hidden = $('ecancel').hidden = !isBusy;
 }
 
@@ -68,7 +68,7 @@ async function exportClip(event) {
     const clip = {start: fromInput($('ea').value), end: fromInput($('eb').value), cams: checkedCameras($('ecams'))};
     job = (await postAboutLibrary('export', clip)).key;
     setBusy(true);
-    const result = await followJob(job, status => $('ebar').value = status.progress);
+    const result = await followJob(job, status => showBar($('ebar'), status.progress));
     if (result.state === 'error') throw new Error(result.error);
     if (result.state === 'cancelled') {
       showMessages(['Exportação cancelada.', ...result.outputs.map(path => 'Já salvo: ' + path)]);

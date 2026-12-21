@@ -32,4 +32,10 @@ export function showCameraChecks(box, channels, checked, onchange = null) {
   }));
 }
 
+// Until the work really starts, the bar moves back and forth.
+export function showBar(bar, progress) {
+  if (progress > 0) bar.value = progress;
+  else bar.removeAttribute('value');
+}
+
 export const checkedCameras = box => [...box.querySelectorAll(':checked')].map(input => +input.value);

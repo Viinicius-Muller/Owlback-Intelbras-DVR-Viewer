@@ -99,6 +99,9 @@ dialog h2{font-size:14px;font-weight:600;margin:0 0 4px}
 #dconf label.chk:has(:disabled){opacity:.5}
 progress{width:100%;accent-color:var(--accent)}
 .err{color:var(--bad)}
+.loading::before{content:'';display:inline-block;width:12px;height:12px;margin-right:8px;vertical-align:-2px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.loading::before{animation-duration:3s}}
 #resizer{position:absolute;top:0;bottom:0;right:-4px;width:8px;cursor:col-resize;z-index:4;touch-action:none}
 #resizer:hover,#resizer:focus-visible,.resizing #resizer{background:linear-gradient(90deg,transparent 3px,var(--accent) 3px 5px,transparent 5px);outline:0}
 .resizing{cursor:col-resize;user-select:none}
