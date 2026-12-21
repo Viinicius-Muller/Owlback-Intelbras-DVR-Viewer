@@ -1,0 +1,48 @@
+name: Recorder not supported / Gravador não suportado
+description: Recordings from a recorder that Owlback does not open, or one that works and is not on the list. / Gravações de um gravador que o Owlback não abre, ou que funciona e não está na lista.
+labels: [recorder]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy / Privacidade:** do not attach recordings, and do not post licence plates, faces or places, including in screenshots and file paths.
+        Não anexe gravações nem publique placas, rostos ou locais, nem em capturas de tela e caminhos de arquivo.
+  - type: input
+    id: recorder
+    attributes:
+      label: Recorder brand and model / Marca e modelo do gravador
+      placeholder: Intelbras MVD 1404
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result / Resultado
+      options:
+        - It works / Funciona
+        - It opens, with problems / Abre, com problemas
+        - It does not open / Não abre
+    validations:
+      required: true
+  - type: input
+    id: files
+    attributes:
+      label: File names and extensions / Nomes e extensões dos arquivos
+      description: An example is enough; replace any plate with XXX. / Um exemplo basta; troque qualquer placa por XXX.
+      placeholder: Canal1_Regular_20260309080000_20260309090000.dav
+  - type: textarea
+    id: others
+    attributes:
+      label: What Owlback shows under "Others", if anything / O que o Owlback mostra em "Outros", se houver
+      render: text
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else / Mais alguma coisa
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy / Privacidade
+      options:
+        - label: Nothing above shows licence plates, faces or places. / Nada acima mostra placas, rostos ou locais.
+          required: true

@@ -1,0 +1,23 @@
+# The tests with synthetic recordings, on Windows. Those that need private recordings or a card are skipped.
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install ffmpeg, for the MP4 tests
+        run: choco install ffmpeg --no-progress -y
+      - name: Run the tests
+        run: python -m unittest discover tests -v
