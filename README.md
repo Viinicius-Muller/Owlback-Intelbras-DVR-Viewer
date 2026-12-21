@@ -8,6 +8,8 @@ A modern viewer for Intelbras vehicle DVR recordings. It plays every camera in s
 
 > Independent project, not affiliated with or endorsed by Intelbras.
 
+![Four cameras playing in sync, with the list of recordings on the left](docs/main-en.png)
+
 [Efficiency](#efficiency) · [Features](#features) · [Compatibility](#compatibility) · [Getting started](#getting-started) · [Usage](#usage) · [Help](#help) · [Tech stack](#tech-stack) · [To-do](#to-do) · [Suggestions](#suggestions)
 
 ## Efficiency
@@ -74,7 +76,7 @@ You need:
 - **Windows**
 - **[Python 3.12](https://www.python.org/downloads/)**; there are no packages to install
 - **Microsoft Edge or Google Chrome**
-- **[ffmpeg](https://ffmpeg.org/download.html)**, only for saving MP4. Put it on the `PATH` or at `C:\ffmpeg\bin\ffmpeg.exe`
+- **ffmpeg**, only for saving MP4. The easiest way to install it is to open Windows Terminal and type `winget install Gyan.FFmpeg`. You can also [download it](https://ffmpeg.org/download.html) and put `ffmpeg.exe` in `C:\ffmpeg\bin` or on the `PATH`. Owlback finds it without restarting
 
 Download this repository and double-click `Owlback.pyw`.
 
@@ -107,6 +109,8 @@ The interface starts in Portuguese. To change to English, click the gear at the 
 
 **Download whole days:** click **Download recordings**, choose the days, cameras and format, then **Download**. **Change** sets the destination folder.
 
+![The download dialog, with four days chosen and the estimated size](docs/download-en.png)
+
 **Enlarge a camera:** double-click it. Double-click again to return to the grid.
 
 **Settings:** the gear sets the destination folder, folders by day, keeping the PC awake and the language. The list on the left collapses with the arrow at its top, and its edge can be dragged to change its width.
@@ -130,7 +134,7 @@ The interface starts in Portuguese. To change to English, click the gear at the 
 
 | Problem | What to do |
 |---|---|
-| "ffmpeg not found" | Install ffmpeg as described above, or download in the original format |
+| "Saving as MP4 needs ffmpeg" | Install ffmpeg as described in [Getting started](#getting-started) and try again, or download in the original format |
 | The card is not found | Reconnect it and try again; click Cancel if Windows offers to format it |
 | The folder shows no recordings | Check that it has `.dav` or `.264` files. Files that cannot be opened are listed under "Others", with the reason |
 | "This video uses H.265" or "Video codec not supported" | The recording is not H.264; it can still be downloaded in the original format |
@@ -162,6 +166,7 @@ owlback/mp4.py         MP4 packager
 owlback/server.py      local server
 web/                   interface: page, style and JavaScript modules
 tests/                 tests
+docs/                  screenshots, made from synthetic recordings
 branding/              logo and icons
 ```
 
@@ -171,7 +176,7 @@ To run the tests (those that write MP4 also need ffmpeg and ffprobe):
 py -3.12 -m unittest discover tests
 ```
 
-They use small synthetic recordings and run on any PC. A few extra tests use private recordings and are skipped unless `OWLBACK_TEST_FOLDER` points to the reference folder, or a recorder card is connected.
+They use small synthetic recordings and run on any PC, and on GitHub with every change. A few extra tests use private recordings and are skipped unless `OWLBACK_TEST_FOLDER` points to the reference folder, or a recorder card is connected.
 
 ## To-do
 
@@ -184,7 +189,7 @@ They use small synthetic recordings and run on any PC. A few extra tests use pri
 - [x] Settings, including keeping the PC awake during downloads and sorting files into folders by date
 - [x] Save a snapshot of the current frame
 - [x] Collapsible sidebar
-- [ ] Clearer instructions when ffmpeg is missing
+- [x] Clearer instructions when ffmpeg is missing
 
 ## Suggestions
 
@@ -195,8 +200,8 @@ Ideas under consideration, not planned yet:
 - SHA-256 report for files saved as evidence
 - Portable `.exe`, with no Python installation
 
-Have another idea, or a recorder that is not on the list? Open an issue with the brand, the model and what happened. Please do not post licence plates, faces or locations.
+Have another idea, or a recorder that is not on the list? [Open an issue](../../issues/new/choose) with the brand, the model and what happened. Please do not post licence plates, faces or locations.
 
 ## License
 
-[MIT](https://opensource.org/license/mit) © 2026 André Vinicius Muller. Free to use, modify and distribute, including commercially, as long as the copyright and license notice are kept. Provided "as is", without warranty.
+[MIT](LICENSE) © 2026 André Vinicius Muller. Free to use, modify and distribute, including commercially, as long as the copyright and license notice are kept. Provided "as is", without warranty.

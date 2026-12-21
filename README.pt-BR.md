@@ -8,6 +8,8 @@ Um visualizador moderno para gravações de DVR veicular Intelbras. Reproduz tod
 
 > Projeto independente, sem vínculo com a Intelbras nem aprovação dela.
 
+![Quatro câmeras reproduzindo em sincronia, com a lista de gravações à esquerda](docs/main-pt-BR.png)
+
 [Eficiência](#eficiência) · [Recursos](#recursos) · [Compatibilidade](#compatibilidade) · [Como começar](#como-começar) · [Como usar](#como-usar) · [Ajuda](#ajuda) · [Tecnologias](#tecnologias) · [A fazer](#a-fazer) · [Sugestões](#sugestões)
 
 ## Eficiência
@@ -74,7 +76,7 @@ Você precisa de:
 - **Windows**
 - **[Python 3.12](https://www.python.org/downloads/)**; não há pacotes para instalar
 - **Microsoft Edge ou Google Chrome**
-- **[ffmpeg](https://ffmpeg.org/download.html)**, apenas para salvar em MP4. Deixe-o no `PATH` ou em `C:\ffmpeg\bin\ffmpeg.exe`
+- **ffmpeg**, apenas para salvar em MP4. O jeito mais fácil de instalar é abrir o Terminal do Windows e digitar `winget install Gyan.FFmpeg`. Você também pode [baixá-lo](https://ffmpeg.org/download.html) e colocar o `ffmpeg.exe` em `C:\ffmpeg\bin` ou no `PATH`. O Owlback o encontra sem precisar reiniciar
 
 Baixe este repositório e dê dois cliques em `Owlback.pyw`.
 
@@ -105,6 +107,8 @@ A pasta é opcional. O Owlback encerra sozinho pouco depois que a janela é fech
 
 **Baixar dias inteiros:** clique em **Baixar gravações**, escolha os dias, as câmeras e o formato e depois clique em **Baixar**. Em **Alterar** você define a pasta de destino.
 
+![A janela de download, com quatro dias escolhidos e o tamanho estimado](docs/download-pt-BR.png)
+
 **Ampliar uma câmera:** dê dois cliques nela. Dois cliques de novo voltam para a grade.
 
 **Configurações:** a engrenagem, no canto inferior direito, define a pasta de destino, as pastas por dia, a suspensão do PC e o idioma. A lista da esquerda recolhe pela seta no topo, e a borda dela pode ser arrastada para mudar a largura.
@@ -128,7 +132,7 @@ A pasta é opcional. O Owlback encerra sozinho pouco depois que a janela é fech
 
 | Problema | O que fazer |
 |---|---|
-| "ffmpeg não encontrado" | Instale o ffmpeg como descrito acima ou baixe no formato original |
+| "Para salvar em MP4 é preciso o ffmpeg" | Instale o ffmpeg como descrito em [Como começar](#como-começar) e tente de novo, ou baixe no formato original |
 | O cartão não é encontrado | Reconecte e tente de novo; clique em Cancelar se o Windows pedir para formatar |
 | A pasta não mostra gravações | Confira se ela tem arquivos `.dav` ou `.264`. Os que não podem ser abertos aparecem em “Outros”, com o motivo |
 | "Este vídeo usa H.265" ou "Codec de vídeo não suportado" | A gravação não é H.264; ainda é possível baixá-la no formato original |
@@ -160,6 +164,7 @@ owlback/mp4.py         empacotador MP4
 owlback/server.py      servidor local
 web/                   interface: página, estilo e módulos JavaScript
 tests/                 testes
+docs/                  capturas de tela, feitas com gravações sintéticas
 branding/              logo e ícones
 ```
 
@@ -169,7 +174,7 @@ Para rodar os testes (os que gravam MP4 também precisam do ffmpeg e do ffprobe)
 py -3.12 -m unittest discover tests
 ```
 
-Eles usam pequenas gravações sintéticas e rodam em qualquer PC. Alguns testes extras usam gravações privadas e são pulados se `OWLBACK_TEST_FOLDER` não apontar para a pasta de referência ou se não houver um cartão do gravador conectado.
+Eles usam pequenas gravações sintéticas e rodam em qualquer PC, e também no GitHub a cada mudança. Alguns testes extras usam gravações privadas e são pulados se `OWLBACK_TEST_FOLDER` não apontar para a pasta de referência ou se não houver um cartão do gravador conectado.
 
 ## A fazer
 
@@ -182,7 +187,7 @@ Eles usam pequenas gravações sintéticas e rodam em qualquer PC. Alguns testes
 - [x] Configurações, incluindo impedir a suspensão do PC durante downloads e separar os arquivos em pastas por data
 - [x] Salvar uma foto do quadro atual
 - [x] Barra lateral recolhível
-- [ ] Instruções mais claras quando faltar o ffmpeg
+- [x] Instruções mais claras quando faltar o ffmpeg
 
 ## Sugestões
 
@@ -193,8 +198,8 @@ Ideias em avaliação, ainda não planejadas:
 - Relatório SHA-256 dos arquivos salvos como prova
 - `.exe` portátil, sem instalar o Python
 
-Tem outra ideia ou um gravador que não está na lista? Abra uma issue com a marca, o modelo e o que aconteceu. Não publique placas, rostos nem locais.
+Tem outra ideia ou um gravador que não está na lista? [Abra uma issue](../../issues/new/choose) com a marca, o modelo e o que aconteceu. Não publique placas, rostos nem locais.
 
 ## Licença
 
-[MIT](https://opensource.org/license/mit) © 2026 André Vinicius Muller. Uso, modificação e distribuição livres, inclusive comerciais, desde que o aviso de copyright e da licença seja mantido. Fornecido "como está", sem garantia.
+[MIT](LICENSE) © 2026 André Vinicius Muller. Uso, modificação e distribuição livres, inclusive comerciais, desde que o aviso de copyright e da licença seja mantido. Fornecido "como está", sem garantia.
