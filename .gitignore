@@ -13,6 +13,7 @@ __pycache__/
 # the installer and what goes into it: packaging/build.ps1
 /build/
 /dist/
+/ffmpeg/
 
 # recordings and videos
 *.dav

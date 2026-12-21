@@ -7,13 +7,10 @@
 # ffmpeg is downloaded once, into build\ffmpeg. Delete that folder to get a newer one.
 param(
     [string]$Version = '0.0.0',
-    # LGPL build: everything Owlback needs (copying H.264, encoding AAC) and nothing under the GPL
-    [string]$FfmpegUrl = 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.1-latest-win64-lgpl-9.1.zip',
+    [string]$FfmpegUrl = '',    # another build than the one in get-ffmpeg.ps1
     [string]$PyInstaller = '6.22.3'
 )
 $ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'    # Invoke-WebRequest is many times slower with its progress bar
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $root = Split-Path $PSScriptRoot
 $build = Join-Path $root 'build'
@@ -41,24 +38,9 @@ Invoke-Checked $python @('-m', 'PyInstaller', '--noconfirm', '--clean', '--log-l
 # 2. ffmpeg.exe, its license, and where its source is, in build\ffmpeg
 $ffmpeg = Join-Path $build 'ffmpeg'
 if (-not (Test-Path (Join-Path $ffmpeg 'ffmpeg.exe'))) {
-    $zip = Join-Path $build 'ffmpeg.zip'
-    $unpacked = Join-Path $build 'ffmpeg-unpacked'
-    Invoke-WebRequest $FfmpegUrl -OutFile $zip -UseBasicParsing
-    if (Test-Path $unpacked) { Remove-Item -Recurse -Force $unpacked }
-    Expand-Archive $zip $unpacked
-    $top = Get-ChildItem $unpacked -Directory | Select-Object -First 1
-    New-Item -ItemType Directory -Force $ffmpeg | Out-Null
-    Copy-Item (Join-Path $top.FullName 'bin\ffmpeg.exe') $ffmpeg
-    Copy-Item (Join-Path $top.FullName 'LICENSE.txt') $ffmpeg
-    $about = (& (Join-Path $ffmpeg 'ffmpeg.exe') -hide_banner -version | Select-Object -First 1)
-    @(
-        'ffmpeg, used by Owlback to save MP4 files. It is a separate program, under the LGPL (LICENSE.txt).',
-        '',
-        $about,
-        "Downloaded from $FfmpegUrl",
-        'Source code: https://ffmpeg.org/download.html and https://github.com/FFmpeg-Builds/FFmpeg-Builds'
-    ) | Set-Content -Encoding ASCII (Join-Path $ffmpeg 'README.txt')
-    Remove-Item -Recurse -Force $unpacked, $zip
+    $options = @{ Destination = $ffmpeg }
+    if ($FfmpegUrl) { $options.Url = $FfmpegUrl }
+    & (Join-Path $PSScriptRoot 'get-ffmpeg.ps1') @options
 }
 
 # 3. The installer, in dist
