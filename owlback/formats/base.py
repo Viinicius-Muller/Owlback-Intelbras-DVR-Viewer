@@ -18,7 +18,14 @@ SPS_SEARCH_BYTES = 512          # the SPS is at the very beginning of a key fram
 
 
 class RecordingError(Exception):
-    """A problem to show to the user."""
+    """A problem to show to the user: the code of its message in web/lang, and the values the message shows."""
+
+    def __init__(self, code, **values):
+        super().__init__(code)
+        self.code, self.values = code, values
+
+    def __str__(self):
+        return f'{self.code} {self.values}' if self.values else self.code
 
 
 class NoVideoError(RecordingError):
@@ -27,8 +34,21 @@ class NoVideoError(RecordingError):
 
 class H265Error(RecordingError):
     def __init__(self):
-        super().__init__('Este vídeo usa H.265, que o leitor ainda não reproduz. Para abrir em outro programa, '
-                         'baixe a gravação no formato original.')
+        super().__init__('h265')
+
+
+def message(code, **values):
+    """Text for the page to translate. Values may be messages too."""
+    return {'code': code, 'values': values}
+
+
+def describe(error):
+    """Any exception as a message."""
+    if isinstance(error, RecordingError):
+        return message(error.code, **error.values)
+    if isinstance(error, OSError):
+        return message('system_error', detail=error.strerror or str(error))
+    return message('unexpected_error', detail=f'{type(error).__name__}: {error}')
 
 
 @dataclass(eq=False)
@@ -167,7 +187,7 @@ class FrameSource(ABC):
         """Position of a key frame at least 1 s before `time` (or the first one)."""
         first = self.find_key(0)
         if not first:
-            raise NoVideoError('Nenhum quadro de vídeo encontrado')
+            raise NoVideoError('no_frames')
         wanted = int(time) - 1
         if first.date >= wanted:
             return first.position
@@ -200,7 +220,7 @@ class FrameSource(ABC):
             if segment:
                 return segment
             if reader.next_position < 0:
-                raise NoVideoError('Trecho sem vídeo legível')
+                raise NoVideoError('unreadable_stretch')
             position, continues_at = reader.next_position, None
 
     def read_at_time(self, time, **options):

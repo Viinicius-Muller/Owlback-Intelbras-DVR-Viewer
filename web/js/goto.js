@@ -2,6 +2,7 @@
 import {$, toast} from './dom.js';
 import {clearDays} from './filters.js';
 import {dateTime, fromInput, toInput} from './format.js';
+import {t} from './i18n.js';
 import {openSlot, seek} from './player.js';
 import {currentSlot, enabledCameras, hasRecordings, isInDays, state} from './state.js';
 
@@ -10,11 +11,11 @@ function goTo(time) {
   let index = slots.findLastIndex(slot => hasCamera(slot) && slot.start <= time && time < slot.end);
   const isExact = index >= 0, notes = [];
   if (!isExact) index = slots.findIndex(slot => hasCamera(slot) && slot.start > time);
-  if (index < 0) return toast('Não há gravações depois desse horário.');
-  if (!isExact) notes.push(`Sem gravação nesse horário. Abrindo a próxima: ${dateTime(slots[index].start)}.`);
+  if (index < 0) return toast(t('goto.nothingAfter'));
+  if (!isExact) notes.push(t('goto.openingNext', {time: dateTime(slots[index].start)}));
   if (!isInDays(slots[index])) {
     clearDays();
-    notes.push('O filtro de dias foi limpo para mostrar essa data.');
+    notes.push(t('goto.daysCleared'));
   }
   if (notes.length) toast(notes.join(' '));
   if (isExact && index === state.slotIndex) seek(time);

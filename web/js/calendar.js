@@ -1,8 +1,9 @@
 // Calendar where several days can be chosen by clicking, dragging or with the keyboard.
 import {el} from './dom.js';
-import {DAY, fromDateInput, longDay, monthYear, toDateInput} from './format.js';
+import {DAY, fromDateInput, longDay, monthYear, toDateInput, weekdayLetter} from './format.js';
+import {t} from './i18n.js';
 
-const WEEKDAYS = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
+const SUNDAY = 3;                       // 1970-01-04, in days since 1970
 const ARROWS = {ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7};
 const SCROLL_EDGE = 14, SCROLL_STEP = 12;       // pixels, while dragging
 
@@ -64,12 +65,13 @@ export class Calendar {
     const own = this.available.filter(day => day >= first && day < first + length);
     const name = el('button', 'mname', monthYear(first * DAY));
     name.type = 'button';
-    name.title = 'Marcar ou desmarcar o mês';
+    name.title = t('calendar.toggleMonth');
     name.onclick = () => {
       this.set(own, !own.every(day => this.chosen.has(day)));
       this.refresh();
     };
-    box.append(name, ...WEEKDAYS.map(letter => el('i', '', letter)));
+    const weekdays = Array.from({length: 7}, (_, i) => weekdayLetter((SUNDAY + i) * DAY));
+    box.append(name, ...weekdays.map(letter => el('i', '', letter)));
     for (let i = 0; i < length; i++) box.append(this.dayCell(first + i, i + 1, own.includes(first + i)));
     box.querySelector('.d').style.gridColumnStart = (first + 4) % 7 + 1;        // 1970-01-01 was a Thursday
     return box;
@@ -82,7 +84,7 @@ export class Calendar {
       cell.type = 'button';
       cell.setAttribute('aria-label', longDay(day * DAY));
     } else {
-      cell.title = 'Sem gravação';
+      cell.title = t('calendar.noRecording');
     }
     return cell;
   }

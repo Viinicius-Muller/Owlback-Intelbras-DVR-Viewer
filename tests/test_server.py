@@ -193,7 +193,7 @@ class ServerTest(ServerTestCase):
 
     def test_missing_folder_is_explained(self):
         app = server.App(os.path.join(self.source, 'missing'), self.config)
-        with self.assertRaisesRegex(RecordingError, 'não existe'):
+        with self.assertRaisesRegex(RecordingError, 'folder_missing'):
             app.current_library()
 
 

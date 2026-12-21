@@ -97,7 +97,7 @@ class DhavSource(FrameSource):
         if codec == H265_CODEC:
             raise H265Error()
         if codec is not None and codec not in H264_CODECS:
-            raise RecordingError('Codec de vídeo não suportado (o arquivo não é H.264)')
+            raise RecordingError('unsupported_codec')
         return size
 
 

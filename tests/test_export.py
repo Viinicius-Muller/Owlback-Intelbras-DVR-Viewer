@@ -4,7 +4,7 @@ import time
 from unittest import mock
 
 from owlback.export import Download, Export
-from owlback.formats.base import RecordingError
+from owlback.formats.base import RecordingError, message
 from owlback.library import FolderLibrary
 from support import FolderTestCase, files_in, needs_ffmpeg, probe, read_file
 from synthetic import FPS, START, Video
@@ -34,7 +34,7 @@ class ExportTest(ExportTestCase):
     def test_across_recordings(self):
         library = self.library(Video(), Video(START + 30), Video(channel=2), Video(START + 30, channel=2))
         job = self.export(library, 20, 40, (1, 2))
-        self.assertEqual((job.state, job.error, job.warnings, len(job.outputs)), ('done', '', [], 2))
+        self.assertEqual((job.state, job.error, job.warnings, len(job.outputs)), ('done', None, [], 2))
         for path in job.outputs:
             video, duration, errors = probe(path)
             self.assertEqual(errors, '')
@@ -51,7 +51,7 @@ class ExportTest(ExportTestCase):
 
     def test_missing_time_is_reported(self):
         job = self.export(self.library(Video(hole=(10, 18))), 0, 30)
-        self.assertEqual(job.warnings, ['Câmera 1: 8 s sem gravação foram omitidos'])
+        self.assertEqual(job.warnings, [message('camera_time_missing', camera=1, seconds=8)])
 
     def test_no_recording(self):
         job = self.export(self.library(Video()), 100, 200)
@@ -109,14 +109,14 @@ class DavDownloadTest(ExportTestCase):
 
     def test_refuses_the_open_folder(self):
         library = self.library(Video())
-        with self.assertRaisesRegex(RecordingError, 'dentro da pasta aberta'):
+        with self.assertRaisesRegex(RecordingError, 'destination_inside_folder'):
             Download(library, library.recordings, 'original', self.source).check()
 
     def test_refuses_when_it_does_not_fit(self):
         library = self.library(Video())
         job = Download(library, library.recordings, 'original', self.dest)
         job.total_bytes = 1 << 60
-        with self.assertRaisesRegex(RecordingError, 'Não cabe'):
+        with self.assertRaisesRegex(RecordingError, 'does_not_fit'):
             job.check()
 
     def test_one_failure_does_not_stop_the_others(self):

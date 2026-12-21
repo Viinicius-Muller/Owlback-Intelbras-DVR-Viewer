@@ -19,7 +19,7 @@ def find_ffmpeg():
 def require_ffmpeg():
     path = find_ffmpeg()
     if not path:
-        raise RecordingError('ffmpeg não encontrado')
+        raise RecordingError('ffmpeg_missing')
     return path
 
 
@@ -55,7 +55,7 @@ class Mp4File:
     def finish(self):
         self.process.stdin.close()
         if self.process.wait() != 0:
-            raise RecordingError('O ffmpeg não conseguiu gravar o arquivo')
+            raise RecordingError('ffmpeg_failed')
 
     def discard(self):
         if self.process.poll() is None:

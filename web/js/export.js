@@ -3,6 +3,7 @@ import {followJob, post, postAboutLibrary} from './api.js';
 import {chooseDestination} from './destination.js';
 import {$, checkedCameras, el, showBar, toast} from './dom.js';
 import {dateTime, fromInput, toInput} from './format.js';
+import {message, t} from './i18n.js';
 import {currentSlot, events, hasRecordings, state} from './state.js';
 
 let job = null;
@@ -11,8 +12,8 @@ let job = null;
 
 export function showRange() {
   const {clipStart, clipEnd} = state, isMarked = clipStart !== null || clipEnd !== null;
-  $('marks').textContent = isMarked
-    ? 'Trecho: ' + [clipStart, clipEnd].map(time => time === null ? '…' : dateTime(time)).join(' até ') : '';
+  const show = time => time === null ? '…' : dateTime(time);
+  $('marks').textContent = isMarked ? t('clip.marked', {start: show(clipStart), end: show(clipEnd)}) : '';
   const slot = currentSlot(), range = $('range');
   const start = clipStart ?? slot?.start, end = clipEnd ?? slot?.end;
   range.hidden = !slot || !isMarked || end <= slot.start || start >= slot.end || end <= start;
@@ -23,14 +24,14 @@ export function showRange() {
 }
 
 function mark(edge) {
-  if (!currentSlot()) return toast('Abra uma gravação primeiro.');
+  if (!currentSlot()) return toast(t('player.openFirst'));
   const isStart = edge === 'clipStart';
   state[edge] = Math.floor(state.clock) + (isStart ? 0 : 1);
   if (state.clipStart !== null && state.clipEnd !== null && state.clipEnd <= state.clipStart) {
     state[isStart ? 'clipEnd' : 'clipStart'] = null;
   }
   showRange();
-  toast((isStart ? 'Início marcado: ' : 'Fim marcado: ') + dateTime(state[edge]));
+  toast(t(isStart ? 'clip.startMarked' : 'clip.endMarked', {time: dateTime(state[edge])}));
 }
 
 /* ------------------------------------------------------------ dialog */
@@ -69,16 +70,16 @@ async function exportClip(event) {
     job = (await postAboutLibrary('export', clip)).key;
     setBusy(true);
     const result = await followJob(job, status => showBar($('ebar'), status.progress));
-    if (result.state === 'error') throw new Error(result.error);
+    if (result.state === 'error') throw new Error(message(result.error));
     if (result.state === 'cancelled') {
-      showMessages(['Exportação cancelada.', ...result.outputs.map(path => 'Já salvo: ' + path)]);
+      showMessages([t('export.cancelled'), ...result.outputs.map(path => t('export.alreadySaved', {path}))]);
     } else {
-      showMessages(['Salvo:', ...result.outputs, ...result.warnings]);
-      tellIfClosed('Exportação concluída.');
+      showMessages([t('export.saved'), ...result.outputs, ...result.warnings.map(message)]);
+      tellIfClosed(t('export.done'));
     }
   } catch (error) {
     showMessages([error.message], 'err');
-    tellIfClosed('Exportação: ' + error.message);
+    tellIfClosed(t('export.failed', {error: error.message}));
   }
   job = null;
   setBusy(false);

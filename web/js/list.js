@@ -1,7 +1,8 @@
 // The list of recordings by date.
-import {mainCamera} from './cameras.js';
+import {cameraName, mainCamera} from './cameras.js';
 import {$, el} from './dom.js';
-import {clockTime, DAY, hourMinute, monthYear, number, shortDay} from './format.js';
+import {clockTime, DAY, hourMinute, monthYear, shortDay} from './format.js';
+import {message, t} from './i18n.js';
 import {layout, openSlot} from './player.js';
 import {currentSlot, dayOf, enabledCameras, events, hasRecordings, passesFilters, state} from './state.js';
 
@@ -48,7 +49,7 @@ function visibleDays() {
 function nothingFound() {
   const {from, to} = state.filters;
   return from !== null && to !== null && from > to
-    ? 'A data “De” é depois da data “Até”.' : 'Nenhuma gravação com esses filtros.';
+    ? t('list.fromAfterTo') : t('list.nothingFound');
 }
 
 // The recordings of a day are only created when it is opened.
@@ -75,9 +76,10 @@ function dayBox(day, indexes) {
 function timeButton(index, {start, end}) {
   const button = el('button', 'slot'), minutes = Math.round((end - start) / 60);
   button.dataset.index = index;
-  button.title = `${clockTime(start)} a ${clockTime(end)}`;
+  button.title = t('list.timeRange', {start: clockTime(start), end: clockTime(end)});
   button.append(el('span', '', `${hourMinute(start)} – ${hourMinute(end)}`));
-  if (end - start < FULL_HOUR) button.append(el('span', 'part', minutes ? `${minutes} min` : `${end - start} s`));
+  const duration = minutes ? t('list.minutes', {n: minutes}) : t('list.seconds', {n: end - start});
+  if (end - start < FULL_HOUR) button.append(el('span', 'part', duration));
   return button;
 }
 
@@ -86,7 +88,7 @@ function slotButton(index) {
   for (const channel of state.library.channels) {
     if (state.filters.cameras.has(channel)) cameras.append(el(slot.cams[channel] ? 'span' : 's', '', channel));
   }
-  cameras.title = 'Câmeras com gravação';
+  cameras.title = t('list.camerasWithRecording');
   button.append(cameras);
   button.onclick = () => openSlot(index);
   return button;
@@ -95,8 +97,8 @@ function slotButton(index) {
 function cameraButton(index, channel) {
   const recording = state.library.slots[index].cams[channel], button = timeButton(index, recording);
   button.dataset.channel = channel;
-  button.append(el('span', 'cam', 'Câmera ' + channel));
-  if (mainCamera(channel)) button.title += ` (secundária da Câmera ${mainCamera(channel)})`;
+  button.append(el('span', 'cam', t('camera.name', {n: channel})));
+  if (mainCamera(channel)) button.title += ` (${cameraName(channel)})`;
   button.onclick = () => {
     state.solo = channel;
     layout();
@@ -108,12 +110,13 @@ function cameraButton(index, channel) {
 function unsupportedBox() {
   const groups = state.library.unsupported, box = el('details'), summary = el('summary');
   const total = groups.reduce((sum, group) => sum + group.count, 0);
-  summary.append(el('span', '', 'Outros'), el('span', 'dim', number(total) + ' não suportados'));
+  summary.append(el('span', '', t('list.others')), el('span', 'dim', t('list.unsupported', {n: total})));
   box.append(summary);
   box.open = !hasRecordings();
   for (const {reason, count, paths} of groups) {
-    box.append(el('p', 'others', `${reason}: ${number(count)}`), ...paths.map(path => el('div', 'others', path)));
-    if (count > paths.length) box.append(el('div', 'others', `… e mais ${number(count - paths.length)}`));
+    box.append(el('p', 'others', t('list.reasonCount', {reason: message(reason), n: count})),
+      ...paths.map(path => el('div', 'others', path)));
+    if (count > paths.length) box.append(el('div', 'others', t('list.andMore', {n: count - paths.length})));
   }
   return box;
 }
@@ -138,7 +141,7 @@ function markCurrent(reveal) {
 
 function showOrder() {                  // the icon shows the order the button will apply
   const toNewest = !state.newestFirst;
-  $('otext').textContent = toNewest ? 'Mais recentes primeiro' : 'Mais antigas primeiro';
+  $('otext').textContent = t(toNewest ? 'list.newestFirst' : 'list.oldestFirst');
   $('oarrow').setAttribute('d', toNewest ? 'M4 2.5v11M1.5 11L4 13.5 6.5 11' : 'M4 13.5v-11M1.5 5L4 2.5 6.5 5');
   $('olines').setAttribute('d', toNewest ? 'M9 3.5h6M9 8h4M9 12.5h2' : 'M9 3.5h2M9 8h4M9 12.5h6');
 }

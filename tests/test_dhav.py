@@ -93,9 +93,9 @@ class ReadingTest(unittest.TestCase):
             source.read_segment(first.next_position)
 
     def test_not_h264(self):
-        with self.assertRaisesRegex(H265Error, 'formato original'):
+        with self.assertRaisesRegex(H265Error, 'h265'):
             open_video(codec=H265).read_segment(0)
-        with self.assertRaisesRegex(RecordingError, 'H.264'):
+        with self.assertRaisesRegex(RecordingError, 'unsupported_codec'):
             open_video(codec=5).read_segment(0)
 
     def test_nothing_readable(self):

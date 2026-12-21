@@ -123,4 +123,4 @@ class DcSource(FrameSource):
             return key_frame.picture_size
         if nals and nals[0][0] >> 1 & 63 in H265_PARAMETER_SETS:
             raise H265Error()
-        raise RecordingError('Codec de vídeo não suportado (o arquivo não é H.264)')
+        raise RecordingError('unsupported_codec')

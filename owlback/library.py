@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from owlback.formats import block_volume, dhav, h264_file
+from owlback.formats.base import message
 from owlback.formats.hourly import Video, join_by_hour
 from owlback.index_cache import FolderIndex
 from owlback.timestamps import DAY, format_stamp
@@ -15,10 +16,8 @@ from owlback.timestamps import DAY, format_stamp
 PLATE = re.compile(r'(?<![A-Z0-9])[A-Z]{3}-?\d[A-Z0-9]\d{2}(?![A-Z0-9])', re.I)
 RECORDER_EXTENSIONS = {dhav.EXTENSION, h264_file.EXTENSION}
 COMMON_EXTENSIONS = {'.mp4', '.avi', '.mkv', '.mov'}
-COMMON = 'Vídeos comuns (.mp4, .avi…), que abrem em qualquer outro player'
-EMPTY = 'Arquivos vazios (0 bytes)'
-UNKNOWN = 'Arquivos {} sem vídeo em um formato conhecido'
-UNREADABLE = 'Arquivos que não puderam ser lidos'
+# why a file is not used, and its message in web/lang
+COMMON, EMPTY, UNKNOWN, UNREADABLE = 'common_videos', 'empty_files', 'unknown_files', 'unreadable_files'
 MAX_LISTED = 300                # unsupported files sent to the page, for each reason
 RECENT_SLOTS = 12
 MAX_OVERLAP = 60                # seconds that a recorder repeats between one video and the next
@@ -54,7 +53,7 @@ class Library(ABC):
         self.folder = folder
         self.key = secrets.token_hex(6)     # ids only make sense together with it
         self.recordings = []
-        self.unsupported = defaultdict(list)    # reason -> relative paths
+        self.unsupported = defaultdict(list)    # (reason, extension) -> relative paths
         self.known_copies = {}      # used by downloads: is this file a copy of that recording?
 
     def number(self, order):
@@ -91,8 +90,9 @@ class Library(ABC):
         return {'key': self.key, 'folder': self.folder, 'total': len(self.recordings),
                 'channels': sorted({r.channel for r in self.recordings}),
                 'originals': sorted({r.extension.lower() for r in self.recordings}),
-                'unsupported': [{'reason': reason, 'count': len(paths), 'paths': sorted(paths)[:MAX_LISTED]}
-                                for reason, paths in sorted(self.unsupported.items())],
+                'unsupported': [{'reason': message(reason, extension=extension), 'count': len(paths),
+                                 'paths': sorted(paths)[:MAX_LISTED]}
+                                for (reason, extension), paths in sorted(self.unsupported.items())],
                 'slots': [slot.to_json() for slot in self.slots()]}
 
 
@@ -149,17 +149,19 @@ class FolderLibrary(Library):
             self.reject(path, UNREADABLE)
         if not videos:
             for path in set(paths) - set(unreadable):
-                self.reject(path, unknown(path))
+                self.reject(path, UNKNOWN)
         elif not unreadable:
             saved.save(block_volume.to_rows(videos, paths))
         return videos
 
     def reject(self, path, reason):
-        self.unsupported[reason].append(os.path.relpath(path, self.folder))
+        extension = os.path.splitext(path)[1].lower() if reason == UNKNOWN else ''
+        self.unsupported[reason, extension].append(os.path.relpath(path, self.folder))
 
     def vehicle(self, recording):
         """The plate found in the folder names, or the name of the open folder."""
         plates = PLATE.findall(os.path.dirname(recording.location))
+        # file names are the same in every language
         return plates[-1].upper() if plates else os.path.basename(self.folder.rstrip('\\/')) or 'Gravações'
 
     def base_name(self, recording):
@@ -172,10 +174,6 @@ class FolderLibrary(Library):
         return [os.path.join(self.vehicle(recording), format_stamp(recording.start, DAY), name)]
 
 
-def unknown(path):
-    return UNKNOWN.format(os.path.splitext(path)[1].lower())
-
-
 def identify(file):
     """The DavFile or H264File, or the reason why the file cannot be used."""
     path, size = file
@@ -184,7 +182,7 @@ def identify(file):
             return video
         if description := dhav.describe_content(path):
             return dhav.DavFile(*description, path, size)
-        return h264_file.find_by_content(path, size) or unknown(path)
+        return h264_file.find_by_content(path, size) or UNKNOWN
     except OSError:
         return UNREADABLE
 

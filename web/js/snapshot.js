@@ -1,6 +1,7 @@
 // Saving the picture the cameras show as PNG, at the size of the video and not of the screen.
 import {postData} from './api.js';
 import {toast} from './dom.js';
+import {t} from './i18n.js';
 import {currentSlot, state} from './state.js';
 
 function picture(video) {
@@ -16,9 +17,9 @@ const camerasShowingPictures = () =>
   state.tiles.filter(tile => tile.active && tile.status() === 'ok' && tile.video.videoWidth);
 
 export async function takeSnapshot() {
-  if (!currentSlot()) return toast('Abra uma gravação primeiro.');
+  if (!currentSlot()) return toast(t('player.openFirst'));
   const tiles = camerasShowingPictures(), time = Math.floor(state.clock);
-  if (!tiles.length) return toast('Nenhuma câmera mostra imagem neste momento.');
+  if (!tiles.length) return toast(t('snapshot.noPicture'));
   try {
     const paths = [];
     for (const tile of tiles) {
@@ -26,8 +27,9 @@ export async function takeSnapshot() {
       paths.push((await postData('snapshot', {channel: tile.channel, time}, body)).path);
     }
     const folder = paths[0].replace(/[\\/][^\\/]*$/, '');
-    toast(paths.length === 1 ? `Foto salva: ${paths[0]}` : `${paths.length} fotos salvas em ${folder}`);
+    toast(paths.length === 1 ? t('snapshot.saved', {path: paths[0]})
+      : t('snapshot.savedMany', {n: paths.length, folder}));
   } catch (error) {
-    toast('Foto: ' + error.message);
+    toast(t('snapshot.failed', {error: error.message}));
   }
 }

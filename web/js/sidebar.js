@@ -1,5 +1,6 @@
 // The list on the left: collapsed to a narrow strip, or resized by dragging its edge.
 import {$} from './dom.js';
+import {t} from './i18n.js';
 import {saveSettings, settings} from './settings.js';
 
 const MIN_WIDTH = 220, MAX_WIDTH = 640, DEFAULT_WIDTH = 300;     // pixels, as in config.py
@@ -16,8 +17,8 @@ function showCollapsed() {
   const isCollapsed = settings.side_collapsed, button = $('collapse');
   document.body.classList.toggle('collapsed', isCollapsed);
   button.setAttribute('aria-expanded', !isCollapsed);
-  button.title = isCollapsed ? 'Mostrar a lista (tecla L)' : 'Recolher a lista (tecla L)';
-  button.setAttribute('aria-label', isCollapsed ? 'Mostrar a lista' : 'Recolher a lista');
+  button.title = t(isCollapsed ? 'side.expandTitle' : 'side.collapseTitle');
+  button.setAttribute('aria-label', t(isCollapsed ? 'side.expand' : 'side.collapse'));
 }
 
 export function toggleSidebar() {
@@ -49,7 +50,8 @@ function startDragging(event) {
 
 function resizeByKeyboard(event) {
   const width = $('side').getBoundingClientRect().width;
-  const wanted = {ArrowLeft: width - KEY_STEP, ArrowRight: width + KEY_STEP, Home: MIN_WIDTH, End: MAX_WIDTH}[event.key];
+  const targets = {ArrowLeft: width - KEY_STEP, ArrowRight: width + KEY_STEP, Home: MIN_WIDTH, End: MAX_WIDTH};
+  const wanted = targets[event.key];
   if (wanted === undefined) return;
   event.preventDefault();
   event.stopPropagation();              // the arrows also move the video

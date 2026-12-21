@@ -12,109 +12,110 @@
 <aside id="side">
   <div class="head">
     <div class="top"><h1 class="brand"><svg class="owl" viewBox="24 -1 208 239" aria-hidden="true"><path fill-rule="evenodd" d="M36 14C37 7 45 5 51 9C76 26 102 35 128 35S180 26 205 9C211 5 219 7 220 14C222 26 219 40 221 54C225 80 228 106 228 134C228 194 186 232 128 232S28 194 28 134C28 106 31 80 35 54C37 40 34 26 36 14ZM110.99 145.72A5 5 0 0 1 115.19 138L140.81 138A5 5 0 0 1 145.01 145.72L132.2 165.51A5 5 0 0 1 123.8 165.51ZM35 150C62 158 80 184 73 214C66 188 54 168 35 150ZM221 150C194 158 176 184 183 214C190 188 202 168 221 150ZM93 186H111A9 9 0 0 1 93 186ZM119 186H137A9 9 0 0 1 119 186ZM145 186H163A9 9 0 0 1 145 186ZM106 206H124A9 9 0 0 1 106 206ZM132 206H150A9 9 0 0 1 132 206ZM40 102A43 43 0 1 1 126 102A43 43 0 1 1 40 102ZM45.5 102A37.5 37.5 0 1 1 120.5 102A37.5 37.5 0 1 1 45.5 102ZM49.5 102A28.5 28.5 0 1 1 106.5 102A28.5 28.5 0 1 1 49.5 102ZM78 91A10 10 0 1 1 98 91A10 10 0 1 1 78 91ZM63.5 113A4.5 4.5 0 1 1 72.5 113A4.5 4.5 0 1 1 63.5 113ZM130 102A43 43 0 1 1 216 102A43 43 0 1 1 130 102ZM135.5 102A37.5 37.5 0 1 1 210.5 102A37.5 37.5 0 1 1 135.5 102ZM139.5 102A28.5 28.5 0 1 1 196.5 102A28.5 28.5 0 1 1 139.5 102ZM168 91A10 10 0 1 1 188 91A10 10 0 1 1 168 91ZM153.5 113A4.5 4.5 0 1 1 162.5 113A4.5 4.5 0 1 1 153.5 113Z"/></svg><svg class="name" viewBox="14 52 808 152" role="img" aria-label="Owlback"><path fill-rule="evenodd" d="M14 128A75 75 0 1 1 164 128A75 75 0 1 1 14 128ZM36 128A53 53 0 1 1 142 128A53 53 0 1 1 36 128ZM172 98L195 98L214 166.1L233 98L256 98L275 166.1L294 98L317 98L288 202L262 202L244.5 139.2L227 202L201 202ZM331 54L353 54L353 202L331 202ZM381 54H403V107A53 53 0 1 1 403 193V202H381ZM403 150A31 31 0 1 1 465 150A31 31 0 1 1 403 150ZM605 98V202H583V193A53 53 0 1 1 583 107V98ZM521 150A31 31 0 1 1 583 150A31 31 0 1 1 521 150ZM713.48 112.52A53 53 0 1 0 713.48 187.48L697.92 171.92A31 31 0 1 1 697.92 128.08ZM728 54L750 54L750 136L788 98L819 98L776.14 140.86L822 202L794.5 202L760.43 156.57L750 167L750 202L728 202Z"/></svg></h1><button id="collapse" class="icon" aria-expanded="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5"/></svg></button></div>
-    <div><div class="folder" id="folder">Nenhuma pasta aberta</div><div class="count" id="count"></div></div>
-    <button id="open">Abrir pasta</button>
-    <button id="card">Carregar Cartão SD</button>
+    <div><div class="folder" id="folder" data-t="folder.none">Nenhuma pasta aberta</div><div class="count" id="count"></div></div>
+    <button id="open" data-t="folder.open">Abrir pasta</button>
+    <button id="card" data-t="folder.card">Carregar Cartão SD</button>
     <button id="order"><svg viewBox="0 0 16 16" aria-hidden="true"><path id="oarrow"/><path id="olines"/></svg><span id="otext"></span></button>
   </div>
-  <nav id="days" aria-label="Gravações por data"></nav>
+  <nav id="days" data-t-label="list.label"></nav>
   <div id="dltab">
-    <button id="download" title="Baixar gravações" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><g><path d="M8 1.5v8M4.5 6.5L8 10l3.5-3.5"/></g><path d="M2 11.5V14h12v-2.5"/></svg><span id="dtext">Baixar gravações</span></button>
+    <button id="download" data-t-title="download.button" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><g><path d="M8 1.5v8M4.5 6.5L8 10l3.5-3.5"/></g><path d="M2 11.5V14h12v-2.5"/></svg><span id="dtext" data-t="download.button">Baixar gravações</span></button>
   </div>
   <details id="filters" open hidden>
-    <summary><span>Filtros</span><span class="dim" id="fstate"></span></summary>
+    <summary><span data-t="filters.title">Filtros</span><span class="dim" id="fstate"></span></summary>
     <div id="fbody">
-      <label class="chk"><input type="checkbox" id="fjoin" checked>Agrupar câmeras</label>
-      <div class="dates"><label>De <input type="date" id="ffrom"></label><label>Até <input type="date" id="fto"></label></div>
-      <details id="fdrop"><summary><span>Câmeras</span><span class="dim" id="fcsum"></span></summary><div id="fcams"></div></details>
-      <button id="fclear" hidden>Limpar filtros</button>
+      <label class="chk"><input type="checkbox" id="fjoin" checked><span data-t="filters.join">Agrupar câmeras</span></label>
+      <div class="dates"><label><span data-t="filters.from">De</span><input type="date" id="ffrom"></label><label><span data-t="filters.to">Até</span><input type="date" id="fto"></label></div>
+      <details id="fdrop"><summary><span data-t="filters.cameras">Câmeras</span><span class="dim" id="fcsum"></span></summary><div id="fcams"></div></details>
+      <button id="fclear" data-t="filters.clear" hidden>Limpar filtros</button>
     </div>
   </details>
-  <div id="resizer" role="separator" aria-orientation="vertical" aria-label="Largura da lista" tabindex="0" title="Arraste para mudar a largura. Clique duas vezes para voltar ao padrão."></div>
+  <div id="resizer" role="separator" aria-orientation="vertical" data-t-label="side.width" tabindex="0" data-t-title="side.widthTitle"></div>
 </aside>
-<main id="stage"><div id="empty"><p id="etext">Abra uma pasta ou carregue um cartão SD para começar.</p><p class="dim">Feito para DVR veicular Intelbras</p></div></main>
+<main id="stage"><div id="empty"><p id="etext" data-t="start.text">Abra uma pasta ou carregue um cartão SD para começar.</p><p class="dim" data-t="start.madeFor">Feito para DVR veicular Intelbras</p></div></main>
 <footer>
   <div class="time">
     <div id="range" hidden></div>
-    <input id="seek" type="range" min="0" max="1" step="1" value="0" aria-label="Posição na gravação" disabled>
+    <input id="seek" type="range" min="0" max="1" step="1" value="0" data-t-label="player.position" disabled>
     <div class="ends"><span id="t0"></span><span id="hover"></span><span id="t1"></span></div>
   </div>
   <div class="row">
     <span id="clock">--:--:--</span>
-    <button id="prev" title="Gravação anterior">Anterior</button>
-    <button id="back" title="Voltar 10 segundos (seta esquerda)">−10 s</button>
-    <button id="play" class="main" title="Espaço" style="min-width:104px">Reproduzir</button>
-    <button id="stop" title="Parar e fechar os vídeos" aria-label="Parar e fechar os vídeos" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="1.5"/></svg></button>
-    <button id="fwd" title="Avançar 10 segundos (seta direita)">+10 s</button>
-    <button id="next" title="Próxima gravação">Próxima</button>
-    <label class="row">Velocidade <select id="speed"><option value=".5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option><option value="32">32×</option></select></label>
-    <button id="goto">Ir para</button>
+    <button id="prev" data-t-title="player.previousTitle" data-t="player.previous">Anterior</button>
+    <button id="back" data-t-title="player.backTitle">−10 s</button>
+    <button id="play" class="main" data-t-title="player.playTitle" style="min-width:104px">Reproduzir</button>
+    <button id="stop" data-t-title="player.stop" data-t-label="player.stop" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="1.5"/></svg></button>
+    <button id="fwd" data-t-title="player.forwardTitle">+10 s</button>
+    <button id="next" data-t-title="player.nextTitle" data-t="player.next">Próxima</button>
+    <label class="row"><span data-t="player.speed">Velocidade</span> <select id="speed"><option value=".5" data-t="player.half">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option><option value="32">32×</option></select></label>
+    <button id="goto" data-t="player.goTo">Ir para</button>
     <span class="grow"></span>
     <div class="icons">
-      <button id="full" class="icon" title="Tela cheia (tecla F)" aria-label="Tela cheia"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg></button>
-      <button id="gear" class="icon" title="Configurações" aria-label="Configurações"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.93 6.68L14.52 6.97L14.52 9.03L12.93 9.32L12.42 10.55L13.34 11.88L11.88 13.34L10.55 12.42L9.32 12.93L9.03 14.52L6.97 14.52L6.68 12.93L5.45 12.42L4.12 13.34L2.66 11.88L3.58 10.55L3.07 9.32L1.48 9.03L1.48 6.97L3.07 6.68L3.58 5.45L2.66 4.12L4.12 2.66L5.45 3.58L6.68 3.07L6.97 1.48L9.03 1.48L9.32 3.07L10.55 3.58L11.88 2.66L13.34 4.12L12.42 5.45Z"/><circle cx="8" cy="8" r="2.1"/></svg></button>
+      <button id="full" class="icon" data-t-title="player.fullScreenTitle" data-t-label="player.fullScreen"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg></button>
+      <button id="gear" class="icon" data-t-title="player.settings" data-t-label="player.settings"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.93 6.68L14.52 6.97L14.52 9.03L12.93 9.32L12.42 10.55L13.34 11.88L11.88 13.34L10.55 12.42L9.32 12.93L9.03 14.52L6.97 14.52L6.68 12.93L5.45 12.42L4.12 13.34L2.66 11.88L3.58 10.55L3.07 9.32L1.48 9.03L1.48 6.97L3.07 6.68L3.58 5.45L2.66 4.12L4.12 2.66L5.45 3.58L6.68 3.07L6.97 1.48L9.03 1.48L9.32 3.07L10.55 3.58L11.88 2.66L13.34 4.12L12.42 5.45Z"/><circle cx="8" cy="8" r="2.1"/></svg></button>
     </div>
   </div>
   <div class="row clip">
-    <button id="in">Marcar início</button>
-    <button id="out">Marcar fim</button>
-    <button id="export">Exportar MP4</button>
-    <button id="snap" title="Salvar foto do quadro (tecla P)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 5.5A1 1 0 0 1 2.5 4.5H4.5L6 2.5H10L11.5 4.5H13.5A1 1 0 0 1 14.5 5.5V12.5A1 1 0 0 1 13.5 13.5H2.5A1 1 0 0 1 1.5 12.5Z"/><circle cx="8" cy="8.8" r="2.6"/></svg>Salvar foto</button>
+    <button id="in" data-t="clip.start">Marcar início</button>
+    <button id="out" data-t="clip.end">Marcar fim</button>
+    <button id="export" data-t="clip.export">Exportar MP4</button>
+    <button id="snap" data-t-title="snapshot.title"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 5.5A1 1 0 0 1 2.5 4.5H4.5L6 2.5H10L11.5 4.5H13.5A1 1 0 0 1 14.5 5.5V12.5A1 1 0 0 1 13.5 13.5H2.5A1 1 0 0 1 1.5 12.5Z"/><circle cx="8" cy="8.8" r="2.6"/></svg><span data-t="snapshot.button">Salvar foto</span></button>
     <span class="dim" id="marks"></span>
     <span class="grow"></span>
-    <button id="grid" hidden title="Tecla 0">Ver todas as câmeras</button>
+    <button id="grid" hidden data-t-title="player.gridTitle" data-t="player.grid">Ver todas as câmeras</button>
   </div>
 </footer>
 <div id="toast" role="status" hidden></div>
 
 <dialog id="dgoto"><form method="dialog">
-  <h1>Ir para data e hora</h1>
-  <label>Data e hora <input type="datetime-local" step="1" id="gwhen" required></label>
-  <div class="row"><span class="grow"></span><button type="button" data-close>Cancelar</button><button class="main" value="ok">Ir</button></div>
+  <h1 data-t="goto.title">Ir para data e hora</h1>
+  <label><span data-t="goto.when">Data e hora</span><input type="datetime-local" step="1" id="gwhen" required></label>
+  <div class="row"><span class="grow"></span><button type="button" data-close data-t="goto.cancel">Cancelar</button><button class="main" value="ok" data-t="goto.go">Ir</button></div>
 </form></dialog>
 
 <dialog id="dexp"><form>
-  <h1>Exportar para MP4</h1>
-  <div class="row"><label class="grow">Início <input type="datetime-local" step="1" id="ea" required></label>
-  <label class="grow">Fim <input type="datetime-local" step="1" id="eb" required></label></div>
+  <h1 data-t="export.title">Exportar para MP4</h1>
+  <div class="row"><label class="grow"><span data-t="export.start">Início</span><input type="datetime-local" step="1" id="ea" required></label>
+  <label class="grow"><span data-t="export.end">Fim</span><input type="datetime-local" step="1" id="eb" required></label></div>
   <div class="row" id="ecams"></div>
-  <div><p class="dim">Salvar em</p><div class="row"><p class="grow" id="edest"></p><button type="button" id="echoose">Alterar</button></div></div>
-  <p class="dim">Um arquivo por câmera, sem perda de qualidade. O vídeo pode começar até cerca de 2 segundos antes do início marcado. O MP4 ainda é salvo sem som.</p>
+  <div><p class="dim" data-t="dest.title">Salvar em</p><div class="row"><p class="grow" id="edest"></p><button type="button" id="echoose" data-t="dest.change">Alterar</button></div></div>
+  <p class="dim" data-t="export.note">Um arquivo por câmera, sem perda de qualidade. O vídeo pode começar até cerca de 2 segundos antes do início marcado. O MP4 ainda é salvo sem som.</p>
   <progress id="ebar" max="1" value="0" hidden></progress>
   <div id="emsg" role="status"></div>
-  <div class="row"><span class="grow"></span><button type="button" id="ecancel" hidden>Cancelar exportação</button><button type="button" data-close>Fechar</button><button class="main" id="ego">Exportar</button></div>
+  <div class="row"><span class="grow"></span><button type="button" id="ecancel" hidden data-t="export.cancel">Cancelar exportação</button><button type="button" data-close data-t="export.close">Fechar</button><button class="main" id="ego" data-t="export.go">Exportar</button></div>
 </form></dialog>
 
 <dialog id="ddl"><form>
-  <h1>Baixar gravações</h1>
+  <h1 data-t="download.title">Baixar gravações</h1>
   <fieldset id="dset">
-    <div class="row"><h2>Dias</h2><span class="dim grow">Clique ou arraste para marcar vários</span><button type="button" class="link" id="dall">Todos</button><button type="button" class="link" id="dnone">Nenhum</button></div>
+    <div class="row"><h2 data-t="download.days">Dias</h2><span class="dim grow" data-t="download.daysHint">Clique ou arraste para marcar vários</span><button type="button" class="link" id="dall" data-t="download.all">Todos</button><button type="button" class="link" id="dnone" data-t="download.none">Nenhum</button></div>
     <div id="cal"></div>
-    <h2>Câmeras</h2>
+    <h2 data-t="download.cameras">Câmeras</h2>
     <div class="row" id="dcams"></div>
-    <h2>Formato</h2>
+    <h2 data-t="download.format">Formato</h2>
     <div class="row" id="dfmt">
-      <label><input type="radio" name="dfmt" value="original" checked><span><span id="dorig"></span><br><span class="dim">Cópia idêntica do original, com o som que houver</span></span></label>
-      <label><input type="radio" name="dfmt" value="mp4"><span>.mp4<br><span class="dim">Abre em qualquer player, sem perda de qualidade. Ainda sem som</span></span></label>
+      <label><input type="radio" name="dfmt" value="original" checked><span><span id="dorig"></span><br><span class="dim" data-t="download.originalNote">Cópia idêntica do original, com o som que houver</span></span></label>
+      <label><input type="radio" name="dfmt" value="mp4"><span>.mp4<br><span class="dim" data-t="download.mp4Note">Abre em qualquer player, sem perda de qualidade. Ainda sem som</span></span></label>
     </div>
-    <div><h2>Salvar em</h2><div class="row"><p class="grow" id="ddest"></p><button type="button" id="dchoose">Alterar</button></div></div>
+    <div><h2 data-t="dest.title">Salvar em</h2><div class="row"><p class="grow" id="ddest"></p><button type="button" id="dchoose" data-t="dest.change">Alterar</button></div></div>
   </fieldset>
   <p id="dsum" role="status"></p>
   <progress id="dbar" max="1" value="0" hidden></progress>
   <div id="dmsg" role="status"></div>
-  <div class="row"><span class="grow"></span><button type="button" id="dcancel" hidden>Cancelar download</button><button type="button" data-close>Fechar</button><button class="main" id="dgo">Baixar</button></div>
+  <div class="row"><span class="grow"></span><button type="button" id="dcancel" hidden data-t="download.cancel">Cancelar download</button><button type="button" data-close data-t="download.close">Fechar</button><button class="main" id="dgo" data-t="download.go">Baixar</button></div>
 </form></dialog>
 
 <dialog id="dconf"><form method="dialog">
-  <h1>Configurações</h1>
-  <div><h2>Salvar em</h2><div class="row"><p class="grow" id="cdest"></p><button type="button" id="cchoose">Alterar</button></div>
-  <p class="dim">Pasta para downloads, exportações e fotos.</p></div>
-  <div><label class="chk"><input type="checkbox" id="cdates">Separar os vídeos baixados em pastas por data</label>
-  <p class="dim note">Exemplo: <span id="cexample">destino\2026-03-09\Canal1_….dav</span>. O que já foi baixado é encontrado nos dois jeitos.</p></div>
-  <div><label class="chk"><input type="checkbox" id="cawake">Impedir a suspensão do PC durante downloads e exportações</label>
-  <label class="chk note"><input type="checkbox" id="cplaying">Também durante a reprodução, com a tela ligada</label>
-  <p class="dim note">Fechar a tampa do notebook ou mandar suspender continua funcionando.</p></div>
-  <div class="row"><span class="grow"></span><button class="main" value="ok">Fechar</button></div>
+  <h1 data-t="settings.title">Configurações</h1>
+  <div><h2 data-t="dest.title">Salvar em</h2><div class="row"><p class="grow" id="cdest"></p><button type="button" id="cchoose" data-t="dest.change">Alterar</button></div>
+  <p class="dim" data-t="settings.destNote">Pasta para downloads, exportações e fotos.</p></div>
+  <div><label class="chk"><input type="checkbox" id="cdates"><span data-t="settings.dateFolders">Separar os vídeos baixados em pastas por data</span></label>
+  <p class="dim note" data-t="settings.dateFoldersNote">Exemplo: destino\2026-03-09\Canal1_….dav. O que já foi baixado é encontrado nos dois jeitos.</p></div>
+  <div><label class="chk"><input type="checkbox" id="cawake"><span data-t="settings.keepAwake">Impedir a suspensão do PC durante downloads e exportações</span></label>
+  <label class="chk note"><input type="checkbox" id="cplaying"><span data-t="settings.keepAwakePlaying">Também durante a reprodução, com a tela ligada</span></label>
+  <p class="dim note" data-t="settings.keepAwakeNote">Fechar a tampa do notebook ou mandar suspender continua funcionando.</p></div>
+  <label class="lang"><span data-t="settings.language">Idioma</span><select id="clang"></select></label>
+  <div class="row"><span class="grow"></span><button class="main" value="ok" data-t="settings.close">Fechar</button></div>
 </form></dialog>
 
 </body>

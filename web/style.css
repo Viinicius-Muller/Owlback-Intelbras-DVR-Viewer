@@ -98,6 +98,7 @@ dialog h2{font-size:14px;font-weight:600;margin:0 0 4px}
 #dconf .note{margin-left:24px}
 #dconf input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px;margin:0;flex:none}
 #dconf label.chk:has(:disabled){opacity:.5}
+#dconf label.lang{display:flex;align-items:center;gap:10px}
 progress{width:100%;accent-color:var(--accent)}
 .err{color:var(--bad)}
 .loading::before{content:'';display:inline-block;width:12px;height:12px;margin-right:8px;vertical-align:-2px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}

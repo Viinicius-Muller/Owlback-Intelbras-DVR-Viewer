@@ -2,6 +2,7 @@
 import {address, CONFLICT} from './api.js';
 import {mainCamera} from './cameras.js';
 import {el} from './dom.js';
+import {message, t} from './i18n.js';
 import {state} from './state.js';
 
 const READ_AHEAD = 40;                  // seconds
@@ -21,8 +22,8 @@ export class Tile {
     this.video.muted = true;
     this.video.playsInline = true;
     this.message = el('div', 'msg');
-    const name = el('b', '', 'Câmera ' + channel);
-    if (mainCamera(channel)) name.append(el('span', 'dim', ' secundária da ' + mainCamera(channel)));
+    const name = el('b', '', t('camera.name', {n: channel}));
+    if (mainCamera(channel)) name.append(el('span', 'dim', ' ' + t('camera.secondary', {main: mainCamera(channel)})));
     this.element.append(this.video, this.message, name);
     this.element.ondblclick = () => onToggle(channel);
   }
@@ -80,7 +81,7 @@ export class Tile {
         then();
       };
       const onEnd = finish(resolve);
-      const onError = finish(() => reject(new Error('Não foi possível decodificar o vídeo')));
+      const onError = finish(() => reject(new Error(t('player.cannotDecode'))));
       buffer.addEventListener('updateend', onEnd);
       buffer.addEventListener('error', onError);
       try {
@@ -127,7 +128,7 @@ export class Tile {
       }
     } catch (error) {
       if (!isWanted() || error.name === 'AbortError' || error.status === CONFLICT) return;
-      this.error = error instanceof TypeError ? 'Sem resposta do leitor. Feche a janela e abra de novo.' : error.message;
+      this.error = error instanceof TypeError ? t('app.noAnswer') : error.message;
     }
   }
 
@@ -136,7 +137,7 @@ export class Tile {
     this.request = new AbortController();
     const reply = await fetch(address('segment', query), {signal: this.request.signal});
     if (reply.status === 204) return null;
-    if (!reply.ok) throw Object.assign(new Error((await reply.json()).error), {status: reply.status});
+    if (!reply.ok) throw Object.assign(new Error(message((await reply.json()).error)), {status: reply.status});
     const header = name => reply.headers.get('X-' + name);
     return {
       data: await reply.arrayBuffer(), codec: header('Codec'), start: +header('Start'), end: +header('End'),
@@ -172,7 +173,8 @@ export class Tile {
   show(status, isSlow) {
     this.element.classList.toggle('none', status === 'none' || status === 'error');
     this.element.classList.toggle('wait', status === 'wait');
-    const text = {error: this.error, none: 'Sem gravação', wait: isSlow ? 'Carregando…' : ''}[status] ?? '';
+    const texts = {error: this.error, none: t('player.noRecording'), wait: isSlow ? t('player.loading') : ''};
+    const text = texts[status] ?? '';
     if (this.message.textContent !== text) this.message.textContent = text;
   }
 

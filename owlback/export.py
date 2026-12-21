@@ -8,7 +8,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
 from owlback.ffmpeg import partial_path, require_ffmpeg, save_clips
-from owlback.formats.base import NoVideoError, RecordingError, Segment
+from owlback.formats.base import NoVideoError, RecordingError, Segment, describe, message
 from owlback.timestamps import format_stamp
 
 NOTICEABLE_GAP = 2              # seconds missing before the user is told
@@ -78,7 +78,7 @@ class Job(ABC):
 
     def __init__(self, folder):
         self.folder = folder
-        self.state, self.progress, self.error, self.cancelled = 'running', 0.0, '', False
+        self.state, self.progress, self.error, self.cancelled = 'running', 0.0, None, False
         self.thread = threading.Thread(target=self.run, daemon=True)
 
     @abstractmethod
@@ -102,7 +102,7 @@ class Job(ABC):
             self.work()
             self.state = 'cancelled' if self.cancelled else 'done'
         except Exception as e:
-            self.error, self.state = str(e) or type(e).__name__, 'error'
+            self.error, self.state = describe(e), 'error'
 
     def status(self):
         return {'state': self.state, 'progress': self.progress, 'error': self.error}
@@ -127,7 +127,7 @@ class Export(Job):
         if self.cancelled:
             return
         if not self.outputs:
-            raise RecordingError('Não há gravação neste intervalo')
+            raise RecordingError('no_recording_in_range')
         self.progress = 1.0
 
     def free_path(self, channel):
@@ -154,21 +154,20 @@ class Export(Job):
             save_clips(clips, lambda: os.path.splitext(self.free_path(channel))[0], keep, advance,
                        lambda: self.cancelled)
         except OSError as e:
-            raise RecordingError(f'Falha ao exportar para {self.folder}: {e}')
+            raise RecordingError('export_failed', folder=self.folder, reason=describe(e))
         if not self.cancelled:
             self.warn(channel, files, self.end_time - self.start_time - written, clips.unreadable)
 
     def warn(self, channel, files, missing, unreadable):
         if unreadable:
-            self.warnings.append(f'Câmera {channel}: há um trecho ilegível, que ficou de fora')
+            self.warnings.append(message('camera_unreadable_part', camera=channel))
         if not files:
-            self.warnings.append(f'Câmera {channel}: sem gravação no intervalo')
+            self.warnings.append(message('camera_without_recording', camera=channel))
             return
         if files > 1:
-            self.warnings.append(f'Câmera {channel}: a resolução muda no intervalo, por isso foram salvos '
-                                 f'{files} arquivos em sequência')
+            self.warnings.append(message('camera_resolution_changes', camera=channel, files=files))
         if missing > NOTICEABLE_GAP:
-            self.warnings.append(f'Câmera {channel}: {round(missing)} s sem gravação foram omitidos')
+            self.warnings.append(message('camera_time_missing', camera=channel, seconds=round(missing)))
 
 
 def numbered_paths(base, extension):
@@ -195,10 +194,6 @@ def save_picture(data, folder, channel, time):
             os.remove(path)         # nothing half written stays
             raise
         return path
-
-
-def format_size(n):
-    return (f'{n / (1 << 30):.1f} GB' if n >= 1 << 30 else f'{n / (1 << 20):.0f} MB').replace('.', ',')
 
 
 def contains_near_start(f, data):
@@ -288,14 +283,12 @@ class Download(Job):
 
     def check(self):
         if not self.items:
-            raise RecordingError('Escolha pelo menos um dia e uma câmera com gravação')
+            raise RecordingError('choose_day_and_camera')
         if self.is_copy and self.is_inside_library():
-            raise RecordingError('O destino fica dentro da pasta aberta no leitor, e as cópias apareceriam repetidas '
-                                 'na lista. Escolha outra pasta em “Alterar”.')
+            raise RecordingError('destination_inside_folder')
         free = self.estimate()['free']
         if self.total_bytes > free:
-            raise RecordingError(f'Não cabe no disco: são {format_size(self.total_bytes)} e há {format_size(free)} '
-                                 'livres. Escolha menos dias ou outra pasta.')
+            raise RecordingError('does_not_fit', needed_size=self.total_bytes, free_size=free)
         if not self.is_copy:
             require_ffmpeg()
 
@@ -320,14 +313,13 @@ class Download(Job):
                 self.save(item)
                 failures_in_a_row = 0
             except (RecordingError, OSError) as e:
-                self.failures.append(f'{os.path.basename(item.path)}: {e}')
+                self.failures.append(message('file_failed', name=os.path.basename(item.path), reason=describe(e)))
                 if self.is_disk_full():
-                    raise RecordingError('O disco de destino ficou cheio. O que já foi baixado está salvo.')
-                was_io = isinstance(e, OSError) or isinstance(e.__context__, OSError)
+                    raise RecordingError('disk_full')
+                was_io = any(isinstance(error, OSError) for error in (e, e.__cause__, e.__context__))
                 failures_in_a_row = failures_in_a_row + 1 if was_io else 0
                 if failures_in_a_row == MAX_FAILURES_IN_A_ROW:
-                    raise RecordingError('Três gravações seguidas falharam, por isso o download parou. Verifique se '
-                                         'o cartão e o disco de destino continuam conectados.')
+                    raise RecordingError('three_failures')
             if self.cancelled:
                 return
             self.processed += 1
@@ -367,7 +359,7 @@ class Download(Job):
             if self.cancelled:
                 return
             if copied != source.size:
-                raise OSError('a leitura terminou antes do fim do arquivo')
+                raise RecordingError('read_ended_early') from OSError()
             os.rename(partial, item.path)
         finally:
             if os.path.exists(partial):
@@ -391,7 +383,7 @@ class Download(Job):
             if self.cancelled:
                 return
             if not partials:
-                raise RecordingError('sem vídeo legível')
+                raise RecordingError('no_readable_video')
             rename_parts(partials, item.path)
             self.with_gaps += bool(clips.unreadable or last - first - written > NOTICEABLE_GAP)
         finally:

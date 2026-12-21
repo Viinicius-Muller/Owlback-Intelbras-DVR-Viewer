@@ -3,7 +3,8 @@ import {followJob, post, postAboutLibrary} from './api.js';
 import {Calendar} from './calendar.js';
 import {chooseDestination} from './destination.js';
 import {$, checkedCameras, el, showBar, showCameraChecks, toast} from './dom.js';
-import {plural, recordings, remaining, size} from './format.js';
+import {recordings, remaining} from './format.js';
+import {message, size, t, tn} from './i18n.js';
 import {currentSlot, dayOf, hasRecordings, isInDays, state} from './state.js';
 
 const ESTIMATE_DELAY = 250;             // milliseconds without changes
@@ -39,8 +40,8 @@ function estimate() {
   const number = forgetEstimate(), choice = wanted();
   $('dgo').disabled = true;
   if (!choice.ids.length) return showSummary(whatIsMissing());
-  const days = plural(calendar.chosen.size, 'dia', 'dias');
-  showSummary(`${days}, ${recordings(choice.ids.length)}. Calculando o tamanho e o espaço livre…`, 'loading');
+  const days = tn('download.days', calendar.chosen.size);
+  showSummary(t('download.estimating', {days, recordings: recordings(choice.ids.length)}), 'loading');
   estimateTimer = setTimeout(async () => {
     const isCurrent = () => number === estimateNumber && !job;
     try {
@@ -53,20 +54,21 @@ function estimate() {
 }
 
 function whatIsMissing() {
-  if (!calendar.chosen.size) return 'Escolha pelo menos um dia.';
-  return checkedCameras($('dcams')).length
-    ? 'As câmeras marcadas não têm gravação nesses dias.' : 'Escolha pelo menos uma câmera.';
+  if (!calendar.chosen.size) return t('download.chooseDay');
+  return t(checkedCameras($('dcams')).length ? 'download.noRecordingOnDays' : 'download.chooseCamera');
 }
 
 function showEstimate({count, have, bytes, free}, days) {
   if (count === have) {
-    return showSummary(count === 1 ? 'Essa gravação já foi baixada nessa pasta.'
-      : `Todas as ${recordings(count)} já foram baixadas nessa pasta.`);
+    return showSummary(count === 1 ? t('download.alreadyOne')
+      : t('download.alreadyAll', {recordings: recordings(count)}));
   }
   const fits = bytes <= free;
-  const skipped = plural(have, 'já foi baixada e será pulada', 'já foram baixadas e serão puladas');
-  showSummary(`${days}, ${recordings(count - have)}, cerca de ${size(bytes)}. ${fits ? '' : 'Não cabe no disco: '}`
-    + `Livre no disco: ${size(free)}.` + (have ? ` ${skipped}.` : ''), fits ? '' : 'err');
+  const parts = [t('download.estimate', {days, recordings: recordings(count - have), size: size(bytes)})];
+  if (!fits) parts.push(t('download.doesNotFit'));
+  parts.push(t('download.free', {size: size(free)}));
+  if (have) parts.push(tn('download.skipped', have));
+  showSummary(parts.join(' '), fits ? '' : 'err');
   $('dgo').disabled = !fits;
 }
 
@@ -76,7 +78,8 @@ function openDialog() {
   if (!job) {
     if (!hasRecordings()) return;
     $('dmsg').replaceChildren();
-    $('dorig').textContent = `Original (${state.library.originals.join(' e ')})`;
+    const extensions = state.library.originals.join(t('download.extensionsJoin'));
+    $('dorig').textContent = t('download.original', {extensions});
     showCameraChecks($('dcams'), state.library.channels, channel => state.filters.cameras.has(channel), estimate);
     calendar.show(state.library.slots.map(dayOf), initialDays());
   }
@@ -98,7 +101,7 @@ function setBusy(isBusy) {
   $('download').classList.toggle('busy', isBusy);
   if (isBusy) showProgress(0);
   else {
-    $('dtext').textContent = 'Baixar gravações';
+    $('dtext').textContent = t('download.button');
     updateDownloadButton();
   }
 }
@@ -113,16 +116,20 @@ function showProgress(progress) {
   showBar($('dbar'), progress);
   $('download').style.setProperty('--p', percent);
   $('download').dataset.percent = percent;
-  $('dtext').textContent = 'Baixando ' + percent;
+  $('dtext').textContent = t('download.progress', {percent});
 }
 
 function showStatus(status, startedAt) {
   showProgress(status.progress);
-  if (!status.bytes) return showSummary('Preparando o download…', 'loading');
+  if (!status.bytes) return showSummary(t('download.preparing'), 'loading');
   const elapsed = (performance.now() - startedAt) / 1000;
   const left = status.bytes ? elapsed * (status.total / status.bytes - 1) : 0;
-  const prediction = elapsed > MIN_TIME_TO_PREDICT && left ? '. ' + remaining(left) : '';
-  showSummary(`${status.count} de ${recordings(status.todo)}, ${size(status.bytes)} de ${size(status.total)}${prediction}.`);
+  const values = {
+    count: status.count, recordings: recordings(status.todo), done: size(status.bytes), total: size(status.total),
+  };
+  const hasPrediction = elapsed > MIN_TIME_TO_PREDICT && left;
+  showSummary(hasPrediction ? t('download.statusWithTime', {...values, left: remaining(left)})
+    : t('download.status', values));
 }
 
 function addMessages(lines, className) {
@@ -140,7 +147,7 @@ async function download(event) {
   forgetEstimate();
   $('dmsg').replaceChildren();
   $('dgo').disabled = true;
-  showSummary('Preparando o download…', 'loading');
+  showSummary(t('download.preparing'), 'loading');
   try {
     job = (await postAboutLibrary('download', wanted())).key;
     setBusy(true);
@@ -150,7 +157,7 @@ async function download(event) {
   } catch (error) {
     showSummary('');
     addMessages([error.message], 'err');
-    tellIfClosed('Download: ' + error.message);
+    tellIfClosed(t('download.failed', {error: error.message}));
   }
   job = null;
   setBusy(false);
@@ -158,32 +165,28 @@ async function download(event) {
 }
 
 function showResult(result) {
-  const saved = plural(result.saved, 'gravação salva', 'gravações salvas');
-  showSummary(saved + (result.folders.length ? ' em:' : '.'));
+  const saved = tn('download.saved', result.saved);
+  showSummary(t(result.folders.length ? 'download.savedIn' : 'download.savedDone', {saved}));
   addMessages(result.folders);
   if (result.state === 'error') {
-    addMessages([result.error], 'err');
-    tellIfClosed('Download: ' + result.error);
+    const error = message(result.error);
+    addMessages([error], 'err');
+    tellIfClosed(t('download.failed', {error}));
   } else if (result.state === 'cancelled') {
-    addMessages(['Download cancelado.']);
-    tellIfClosed('Download cancelado.');
+    addMessages([t('download.cancelled')]);
+    tellIfClosed(t('download.cancelled'));
   } else {
-    tellIfClosed(`Download concluído: ${saved}.`);
+    tellIfClosed(t('download.done', {saved}));
   }
-  if (result.skipped) {
-    addMessages([plural(result.skipped, 'já estava na pasta e foi pulada.', 'já estavam na pasta e foram puladas.')]);
-  }
-  if (result.holes) {
-    addMessages([plural(result.holes, 'gravação tem', 'gravações têm')
-      + ' falhas do gravador; no MP4 esses trechos foram omitidos.']);
-  }
+  if (result.skipped) addMessages([tn('download.wasSkipped', result.skipped)]);
+  if (result.holes) addMessages([tn('download.withGaps', result.holes)]);
   if (result.failed.length) showFailures(result.failed);
 }
 
 function showFailures(failures) {
-  addMessages([plural(failures.length, 'gravação falhou:', 'gravações falharam:')], 'err');
-  addMessages(failures.slice(0, MAX_FAILURES_SHOWN));
-  if (failures.length > MAX_FAILURES_SHOWN) addMessages([`… e mais ${failures.length - MAX_FAILURES_SHOWN}`]);
+  addMessages([tn('download.failures', failures.length)], 'err');
+  addMessages(failures.slice(0, MAX_FAILURES_SHOWN).map(message));
+  if (failures.length > MAX_FAILURES_SHOWN) addMessages([t('list.andMore', {n: failures.length - MAX_FAILURES_SHOWN})]);
 }
 
 export function startDownload() {

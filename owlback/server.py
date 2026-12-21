@@ -16,10 +16,10 @@ from owlback.config import CONFIG_FILE, WEB_FOLDER, Settings
 from owlback.export import DOWNLOAD_FORMATS, Download, Export, save_picture
 from owlback.folder_picker import pick_folder
 from owlback.formats import dhfs
-from owlback.formats.base import SEGMENT_SECONDS, NoVideoError, RecordingError
+from owlback.formats.base import SEGMENT_SECONDS, NoVideoError, RecordingError, describe, message
 from owlback.library import FolderLibrary
 
-CONTENT_TYPES = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript'}
+CONTENT_TYPES = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json'}
 MAX_BODY = 1 << 20
 MAX_PICTURE = 64 << 20          # a snapshot, as PNG
 PNG_SIGNATURE = b'\x89PNG\r\n\x1a\n'
@@ -56,7 +56,7 @@ class App:
         with self.scan_lock:
             if self.library is None:
                 if not os.path.isdir(self.settings.folder):
-                    raise RecordingError(f'A pasta não existe: {self.settings.folder}')
+                    raise RecordingError('folder_missing', path=self.settings.folder)
                 self.library = self.read_folder(self.settings.folder)
             return self.library
 
@@ -68,13 +68,13 @@ class App:
 
     def report_scan(self, done, total):
         if self.closing:
-            raise RecordingError('O leitor foi fechado')
+            raise RecordingError('player_closed')
         self.scan = done, total
 
     def library_of(self, key):
         library = self.library
         if library is None or library.key != key:
-            raise StaleLibraryError('A pasta aberta mudou. Tente de novo.')
+            raise StaleLibraryError('folder_changed')
         return library
 
     def open_folder(self, folder):
@@ -86,8 +86,7 @@ class App:
         """Open the recorder card. With more than one, switch between them."""
         cards = dhfs.find_cards()
         if not cards:
-            raise RecordingError('Nenhum cartão do gravador encontrado. Conecte o cartão e, se o Windows pedir para '
-                                 'formatar, clique em Cancelar.')
+            raise RecordingError('no_card')
         current = getattr(self.library, 'drive', None)
         following = (cards.index(current) + 1) % len(cards) if current in cards else 0
         self.library = dhfs.CardLibrary(cards[following])
@@ -95,7 +94,7 @@ class App:
 
     def destination(self):
         if not os.path.isdir(self.settings.dest):
-            raise RecordingError('A pasta de destino não existe')
+            raise RecordingError('destination_missing')
         return self.settings.dest
 
     # ------------------------------------------------ jobs
@@ -104,7 +103,7 @@ class App:
         """Start the job returned by create(). Only one runs at a time."""
         with self.jobs_lock:
             if self.is_busy():
-                raise RecordingError('Já existe uma exportação ou um download em andamento')
+                raise RecordingError('job_running')
             job, key = create(), secrets.token_hex(6)
             job.check()
             self.jobs[key] = job
@@ -165,15 +164,15 @@ class Handler(BaseHTTPRequestHandler):
         size = int(self.headers.get('Content-Length') or 0)
         if size > (MAX_PICTURE if url.path in RAW_BODY else MAX_BODY):
             self.close_connection = True
-            return self.reply_error(413, 'Pedido grande demais')
+            return self.reply_error(413, message('too_large'))
         body = self.rfile.read(size)
         if method == 'GET' and url.path in STATIC_FILES:
             return self.send_file(STATIC_FILES[url.path])
         if not secrets.compare_digest(query.get('k', '').encode(), self.app.token.encode()):
-            return self.reply_error(403, 'Acesso negado')
+            return self.reply_error(403, message('access_denied'))
         action = ROUTES.get((method, url.path))
         if not action:
-            return self.reply_error(404, 'Não encontrado')
+            return self.reply_error(404, message('not_found'))
         try:
             if method == 'GET':
                 action(self, query)
@@ -182,11 +181,11 @@ class Handler(BaseHTTPRequestHandler):
         except ConnectionError:
             self.close_connection = True
         except StaleLibraryError as e:
-            self.reply_error(409, str(e))
+            self.reply_error(409, describe(e))
         except (RecordingError, OSError) as e:
-            self.reply_error(422, str(e))
+            self.reply_error(422, describe(e))
         except (KeyError, ValueError, IndexError, TypeError) as e:
-            self.reply_error(400, f'Pedido inválido: {e}')
+            self.reply_error(400, message('bad_request', detail=f'{type(e).__name__}: {e}'))
 
     # ------------------------------------------------ replies
 
@@ -203,8 +202,8 @@ class Handler(BaseHTTPRequestHandler):
     def reply_json(self, data, code=200):
         self.reply(json.dumps(data, ensure_ascii=False).encode(), code, 'application/json; charset=utf-8')
 
-    def reply_error(self, code, message):
-        self.reply_json({'error': message}, code)
+    def reply_error(self, code, error):
+        self.reply_json({'error': error}, code)
 
     def send_file(self, path):
         with open(path, 'rb') as f:
@@ -268,17 +267,17 @@ class Handler(BaseHTTPRequestHandler):
 
     # ------------------------------------------------ POST
 
-    def post_folder(self, _):
+    def post_folder(self, data):
         """Choose the folder with the recordings. An empty path means the user gave up."""
         settings = self.app.settings
-        path = self.pick('Pasta com as gravações', os.path.dirname(settings.folder))
+        path = self.pick(data['title'], os.path.dirname(settings.folder))
         if path:
             self.app.open_folder(path)
         self.reply_json({'path': path})
 
-    def post_destination(self, _):
+    def post_destination(self, data):
         settings = self.app.settings
-        path = self.pick('Onde salvar os vídeos', settings.dest)
+        path = self.pick(data['title'], settings.dest)
         if path:
             settings.dest = path
             settings.save(self.app.config)
@@ -306,10 +305,10 @@ class Handler(BaseHTTPRequestHandler):
     def post_export(self, data):
         start, end = float(data['start']), float(data['end'])
         if not 0 < end - start <= MAX_EXPORT_SECONDS:
-            raise RecordingError('O fim precisa ser depois do início, com no máximo 24 horas')
+            raise RecordingError('export_range')
         library, channels = self.app.library_of(data['lib']), {int(channel) for channel in data['cams']}
         if not channels:
-            raise RecordingError('Escolha pelo menos uma câmera')
+            raise RecordingError('choose_camera')
         cameras = {channel: [r for r in library.recordings if r.channel == channel] for channel in channels}
         self.reply_json({'key': self.app.start_job(
             lambda: Export(cameras, start, end, self.app.destination()))})

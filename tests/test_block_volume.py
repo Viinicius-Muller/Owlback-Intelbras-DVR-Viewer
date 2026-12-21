@@ -110,7 +110,7 @@ class BlockVolumeTest(FolderTestCase):
         with mock.patch.object(block_volume, 'read_blocks',
                                lambda path: None if path.endswith('0001.dav') else original(path)):
             library = self.library(blocks)
-        self.assertEqual(library.unsupported, {UNREADABLE: ['0001.dav']})
+        self.assertEqual(library.unsupported, {(UNREADABLE, ''): ['0001.dav']})
         self.assertEqual(self.count_frames(FolderLibrary(self.source).recordings[0]), WHOLE)
 
     def test_progress_and_stopping(self):

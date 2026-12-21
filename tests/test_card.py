@@ -66,7 +66,7 @@ class CardTest(FolderTestCase):
         path = os.path.join(self.source, 'other.img')
         with open(path, 'wb') as f:
             f.write(bytes(1024))
-        with self.assertRaisesRegex(RecordingError, 'DHFS'):
+        with self.assertRaisesRegex(RecordingError, 'not_a_card'):
             dhfs.CardLibrary('X:', path)
-        with self.assertRaisesRegex(RecordingError, 'continua conectado'):
+        with self.assertRaisesRegex(RecordingError, 'card_unreadable'):
             dhfs.CardLibrary('X:', path + '.missing')

@@ -1,4 +1,5 @@
 // Requests to the local server.
+import {message, t} from './i18n.js';
 import {state} from './state.js';
 
 const key = new URLSearchParams(location.search).get('k') || '';
@@ -18,10 +19,10 @@ async function request(path, query, options) {
   try {
     reply = await fetch(address(path, query), options);
   } catch {
-    throw new ApiError('O leitor foi encerrado. Feche esta janela e abra de novo.');
+    throw new ApiError(t('app.closed'));
   }
   const data = await reply.json();
-  if (!reply.ok) throw new ApiError(data.error, reply.status);
+  if (!reply.ok) throw new ApiError(message(data.error), reply.status);
   return data;
 }
 

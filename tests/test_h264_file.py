@@ -62,7 +62,7 @@ class FramesTest(unittest.TestCase):
         self.assertGreater(len(frames_of(open_bytes(data[:len(data) // 2 + 13]))), 10 * FPS)
 
     def test_h265_is_explained(self):
-        with self.assertRaisesRegex(H265Error, 'formato original'):
+        with self.assertRaisesRegex(H265Error, 'h265'):
             open_bytes(Video(codec=H265).to_dc()).read_segment(0)
 
 
@@ -140,7 +140,7 @@ class LibraryTest(FolderTestCase):
 
     def test_empty_files(self):
         open(os.path.join(self.source, Video().dc_name()), 'wb').close()
-        self.assertEqual(FolderLibrary(self.source).unsupported, {EMPTY: [Video().dc_name()]})
+        self.assertEqual(FolderLibrary(self.source).unsupported, {(EMPTY, ''): [Video().dc_name()]})
 
 
 class SavingTest(FolderTestCase):

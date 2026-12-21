@@ -112,7 +112,7 @@ class ExportTest(unittest.TestCase):
         hour = parse_stamp('20260310090000')
         with tempfile.TemporaryDirectory() as folder:
             job = self.export(folder, hour - 30, hour + 30, [1, 2])
-            self.assertEqual((job.state, job.error, len(job.outputs)), ('done', '', 2))
+            self.assertEqual((job.state, job.error, len(job.outputs)), ('done', None, 2))
             for path in job.outputs:
                 _, duration, errors = probe(path)
                 self.assertEqual(errors, '')
@@ -211,7 +211,7 @@ class OtherFormatsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             job = Export({recording.channel: [recording]}, start, start + self.SECONDS, folder)
             job.run()
-            self.assertEqual((job.state, job.error, len(job.outputs)), ('done', '', 1), recording.location)
+            self.assertEqual((job.state, job.error, len(job.outputs)), ('done', None, 1), recording.location)
             video, duration, errors = probe(job.outputs[0])
             self.assertEqual(errors, '', recording.location)
             self.assertGreater(int(video['nb_read_frames']), 0)     # an event may end right there

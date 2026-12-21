@@ -1,21 +1,30 @@
-// Dates, numbers and sizes as text.
+// Dates and durations as text, in the chosen language.
 // Times are seconds of the recorder's clock, always formatted in UTC (no time zone).
-const LOCALE = 'pt-BR';
+import {language, t, tn} from './i18n.js';
+
 export const DAY = 86400;
 
+// The clock always has 24 hours, like the one the recorder draws on the video.
 function formatter(options) {
-  const format = new Intl.DateTimeFormat(LOCALE, {timeZone: 'UTC', ...options});
-  return time => format.format(time * 1000);
+  let format = null, formatLanguage = '';
+  return time => {
+    if (formatLanguage !== language) {
+      format = new Intl.DateTimeFormat(language, {timeZone: 'UTC', ...options});
+      formatLanguage = language;
+    }
+    return format.format(time * 1000);
+  };
 }
 
 const two = '2-digit', numeric = 'numeric';
-export const hourMinute = formatter({hour: two, minute: two});
-export const clockTime = formatter({hour: two, minute: two, second: two});
+export const hourMinute = formatter({hour: two, minute: two, hourCycle: 'h23'});
+export const clockTime = formatter({hour: two, minute: two, second: two, hourCycle: 'h23'});
 export const date = formatter({day: two, month: two, year: numeric});
 export const dateTime = time => date(time) + ' ' + clockTime(time);
 export const shortDay = formatter({weekday: 'short', day: two, month: two, year: numeric});
 export const longDay = formatter({weekday: 'long', day: numeric, month: 'long', year: numeric});
 export const monthYear = formatter({month: 'long', year: numeric});
+export const weekdayLetter = formatter({weekday: 'narrow'});
 
 // Values of <input type="datetime-local"> and <input type="date">
 export const toInput = time => new Date(time * 1000).toISOString().slice(0, 19);
@@ -23,17 +32,10 @@ export const toDateInput = day => toInput(day * DAY).slice(0, 10);
 export const fromInput = value => Date.parse((value.length === 16 ? value + ':00' : value) + 'Z') / 1000;
 export const fromDateInput = value => fromInput(value + 'T00:00') / DAY;
 
-export const number = n => n.toLocaleString(LOCALE);
-export const plural = (n, one, many) => `${number(n)} ${n === 1 ? one : many}`;
-export const recordings = n => plural(n, 'gravação', 'gravações');
-
-const MB = 2 ** 20, GB = 2 ** 30;
-export const size = bytes => bytes >= GB
-  ? (bytes / GB).toLocaleString(LOCALE, {maximumFractionDigits: 1}) + ' GB'
-  : number(Math.ceil(bytes / MB)) + ' MB';
+export const recordings = n => tn('count.recordings', n);
 
 export function remaining(seconds) {
-  if (seconds < 90) return 'Falta cerca de 1 minuto';
-  if (seconds < 5400) return `Faltam cerca de ${Math.round(seconds / 60)} minutos`;
-  return `Faltam cerca de ${Math.round(seconds / 3600)} horas`;
+  if (seconds < 90) return t('time.leftMinute');
+  if (seconds < 5400) return t('time.leftMinutes', {n: Math.round(seconds / 60)});
+  return t('time.leftHours', {n: Math.round(seconds / 3600)});
 }

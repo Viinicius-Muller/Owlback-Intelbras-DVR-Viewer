@@ -1,7 +1,8 @@
 // The user's preferences, kept by the server in config.json, and the settings dialog.
 import {get, post} from './api.js';
 import {chooseDestination} from './destination.js';
-import {$, toast} from './dom.js';
+import {$, el, toast} from './dom.js';
+import {LANGUAGES} from './i18n.js';
 
 export const settings = {
   dest: '', keep_awake: true, keep_awake_playing: false, date_folders: false, language: 'pt-BR',
@@ -43,10 +44,21 @@ const CHECKBOXES = {cdates: 'date_folders', cawake: 'keep_awake', cplaying: 'kee
 
 function showChoices() {
   for (const [id, name] of Object.entries(CHECKBOXES)) $(id).checked = settings[name];
+  $('clang').value = settings.language;
   $('cplaying').disabled = !settings.keep_awake;
 }
 
-export function startSettings() {
+// onLanguage: called with the language chosen.
+export function startSettings(onLanguage) {
+  $('clang').replaceChildren(...Object.entries(LANGUAGES).map(([code, name]) => {
+    const option = el('option', '', name);
+    option.value = code;
+    return option;
+  }));
+  $('clang').onchange = async event => {
+    await saveSettings({language: event.target.value});
+    onLanguage(settings.language);
+  };
   $('gear').onclick = () => {
     showChoices();
     $('dconf').showModal();

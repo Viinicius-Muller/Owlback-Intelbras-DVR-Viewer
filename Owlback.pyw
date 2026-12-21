@@ -1,11 +1,13 @@
 #!python3.12
 """Open Owlback in its own window (double click)."""
+import json
 import os
 import subprocess
 import sys
 import webbrowser
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, ROOT)
 
 
 def open_window(url):
@@ -20,9 +22,20 @@ def open_window(url):
     webbrowser.open(url)
 
 
+def opening_failed():
+    """In the chosen language. Nothing of owlback is used: importing it may be what failed."""
+    try:
+        with open(os.path.join(ROOT, 'config.json'), encoding='utf-8') as f:
+            language = json.load(f).get('language', 'pt-BR')
+        with open(os.path.join(ROOT, 'web', 'lang', f'{os.path.basename(language)}.json'), encoding='utf-8') as f:
+            return json.load(f)['app.openingFailed']
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return 'Não foi possível abrir o leitor:'
+
+
 try:
     from owlback import server, window_icon
     server.serve(on_ready=open_window)
 except Exception as e:
     import tkinter.messagebox as mb
-    mb.showerror('Owlback', f'Não foi possível abrir o leitor:\n{e}')
+    mb.showerror('Owlback', f'{opening_failed()}\n{e}')

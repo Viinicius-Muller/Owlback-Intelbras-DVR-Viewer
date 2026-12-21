@@ -42,8 +42,7 @@ DRIVE_REMOVABLE, DRIVE_FIXED = 2, 3
 
 
 def read_failure(error):
-    return RecordingError('Não foi possível ler o cartão. Verifique se ele continua conectado. '
-                          f'({error.strerror or error})')
+    return RecordingError('card_unreadable', detail=error.strerror or str(error))
 
 
 def find_cards():
@@ -100,7 +99,7 @@ class CardVideo(Video):
 
 def read_index(device):
     if read_at(device, 0, SECTOR)[:len(MAGIC)] != MAGIC:
-        raise RecordingError('Este cartão não é do formato do gravador (DHFS 4.1)')
+        raise RecordingError('not_a_card')
     table, videos = read_at(device, PARTITION_TABLE, PARTITION_TABLE_SIZE), []
     for i in range(1, MAX_PARTITIONS + 1):
         start, size = struct.unpack_from('<I4xI', table, PARTITION_ENTRY_SIZE * i + PARTITION_FIELDS)
@@ -114,7 +113,7 @@ def read_partition(device, partition):
     sector_size, block_sectors = struct.unpack_from('<II', superblock, SUPERBLOCK_SIZES)
     index_sector, block_count = struct.unpack_from('<I4xI', superblock, SUPERBLOCK_INDEX)
     if sector_size != SECTOR or not 0 < block_sectors <= 0x10000 or not 0 < block_count <= 1 << 22:
-        raise RecordingError('A organização deste cartão não é conhecida')
+        raise RecordingError('unknown_card_layout')
     raw = read_at(device, partition + index_sector * SECTOR, block_count * INDEX_ENTRY.size)
     entries = [IndexEntry(*fields) for fields in INDEX_ENTRY.iter_unpack(raw)]
     videos = []
@@ -170,7 +169,7 @@ def find_blocks_start(videos):
             first = parse_header(data[offset:offset + HEADER_SIZE])
             if first and abs(first.date - video.start) < 3 and is_right(offset):
                 return offset
-    raise RecordingError('Não foi possível localizar os vídeos neste cartão')
+    raise RecordingError('card_videos_not_found')
 
 
 def end_of_video(source, video):
@@ -205,7 +204,7 @@ class CardLibrary(Library):
     """
 
     def __init__(self, drive, device=None):
-        super().__init__(f'Cartão SD ({drive})')
+        super().__init__(f'card {drive}')      # not a folder; the page shows the drive
         self.drive = drive
         device = device or device_path(drive)
         try:
@@ -214,6 +213,9 @@ class CardLibrary(Library):
             raise read_failure(e)
         self.recordings = join_by_hour(videos, recording_class=CardRecording)
         self.number(lambda r: (r.group, r.channel))
+
+    def to_json(self):
+        return {**super().to_json(), 'card': self.drive}
 
     def base_name(self, recording):
         return f'Canal{recording.channel}_{format_stamp(recording.start)}_{format_stamp(recording.end)}'

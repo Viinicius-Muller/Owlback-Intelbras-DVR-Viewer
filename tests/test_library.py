@@ -1,6 +1,7 @@
 import os
 from unittest import mock
 
+from owlback.formats.base import message
 from owlback.library import COMMON, EMPTY, MAX_LISTED, UNKNOWN, UNREADABLE, FolderLibrary
 from support import FolderTestCase
 from synthetic import START, Video
@@ -42,13 +43,15 @@ class FolderLibraryTest(FolderTestCase):
         library = FolderLibrary(self.source)
         self.assertEqual(library.recordings, [])
         self.assertEqual(library.unsupported, {
-            EMPTY: [Video().file_name()], COMMON: ['movie.MP4'], UNKNOWN.format('.dav'): ['0001.dav'],
-            UNKNOWN.format('.264'): [os.path.join('sub', 'a.264')]})
+            (EMPTY, ''): [Video().file_name()], (COMMON, ''): ['movie.MP4'], (UNKNOWN, '.dav'): ['0001.dav'],
+            (UNKNOWN, '.264'): [os.path.join('sub', 'a.264')]})
+        unknown = {'reason': message(UNKNOWN, extension='.264'), 'count': 1, 'paths': [os.path.join('sub', 'a.264')]}
+        self.assertIn(unknown, library.to_json()['unsupported'])
 
     def test_unreadable_file_does_not_stop_the_scan(self):
         self.touch('a.dav', b'x')
         with mock.patch('owlback.formats.dhav.describe_content', side_effect=OSError):
-            self.assertEqual(list(FolderLibrary(self.source).unsupported), [UNREADABLE])
+            self.assertEqual(list(FolderLibrary(self.source).unsupported), [(UNREADABLE, '')])
 
     def test_long_lists_are_cut(self):
         for i in range(MAX_LISTED + 5):

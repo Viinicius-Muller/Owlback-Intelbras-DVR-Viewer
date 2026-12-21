@@ -1,6 +1,7 @@
 // Filters by day and camera.
 import {$, checkedCameras, showCameraChecks} from './dom.js';
 import {fromDateInput, toDateInput} from './format.js';
+import {t} from './i18n.js';
 import {showList} from './list.js';
 import {layout, seek, updateNeighbours} from './player.js';
 import {currentSlot, dayOf, state} from './state.js';
@@ -15,15 +16,15 @@ export function applyFilters({reveal = false} = {}) {
   $('fjoin').checked = filters.join;
   $('ffrom').value = filters.from === null ? '' : toDateInput(filters.from);
   $('fto').value = filters.to === null ? '' : toDateInput(filters.to);
-  $('fcsum').textContent = isAll ? 'Todas'
-    : enabled.length > MAX_NAMED ? `${enabled.length} de ${all.length}` : enabled.join(', ');
+  $('fcsum').textContent = isAll ? t('filters.all')
+    : enabled.length > MAX_NAMED ? t('filters.someOf', {n: enabled.length, total: all.length}) : enabled.join(', ');
   for (const input of $('fcams').querySelectorAll('input')) {
     input.checked = filters.cameras.has(+input.value);
     input.disabled = input.checked && enabled.length === 1;
-    input.parentNode.title = input.disabled ? 'Pelo menos uma câmera precisa ficar ligada' : '';
+    input.parentNode.title = input.disabled ? t('filters.oneNeeded') : '';
   }
   $('fclear').hidden = !isActive;
-  $('fstate').textContent = isActive ? 'Ativos' : '';
+  $('fstate').textContent = isActive ? t('filters.active') : '';
   layout();
   showList({keepPosition: !reveal});
   updateNeighbours();

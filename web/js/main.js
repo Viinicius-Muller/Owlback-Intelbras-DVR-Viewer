@@ -5,15 +5,26 @@ import {startDownload} from './download.js';
 import {startExport} from './export.js';
 import {startFilters} from './filters.js';
 import {startGoTo} from './goto.js';
-import {loadInitialFolder, startLibrary} from './library.js';
+import {loadLanguage} from './i18n.js';
+import {loadInitialFolder, rememberPosition, startLibrary} from './library.js';
 import {startList} from './list.js';
 import {closeVideos, openNeighbour, setSolo, setSpeed, startPlayer, step, togglePlaying} from './player.js';
-import {loadSettings, startSettings} from './settings.js';
+import {loadSettings, settings, startSettings} from './settings.js';
 import {takeSnapshot} from './snapshot.js';
 import {startSidebar, toggleSidebar} from './sidebar.js';
 import {state} from './state.js';
 
 const STEP = 10;                        // seconds
+
+// The page is built again in the new language, at the same point of the same recording.
+function changeLanguage() {
+  const url = new URL(location.href);
+  if (state.library) {
+    rememberPosition();
+    url.searchParams.set('load', '1');
+  }
+  location.replace(url);
+}
 
 function toggleFullScreen() {
   if (document.fullscreenElement) document.exitFullscreen();
@@ -76,8 +87,9 @@ $('filters').addEventListener('click', event => {
 /* ------------------------------------------------------------ start */
 
 await loadSettings();
+await loadLanguage(settings.language);
 startSidebar();
-startSettings();
+startSettings(changeLanguage);
 startPlayer();
 startList();
 startFilters();
