@@ -71,6 +71,17 @@ Os dois testes de cartão usaram o mesmo cartão de 128 GB, cheio de gravações
 
 ## Como começar
 
+### Instalador
+
+Baixe o `Owlback-Setup-<versão>.exe` da [versão mais recente](../../releases/latest) e execute. Ele instala só para o seu usuário do Windows, sem pedir administrador, e já inclui o ffmpeg para salvar em MP4. O Owlback aparece no menu Iniciar, e o desinstalador nas Configurações do Windows.
+
+Você precisa do Windows 10 ou 11 (64 bits) e do Microsoft Edge, que já vem com o Windows, ou do Google Chrome.
+
+> [!NOTE]
+> O instalador não é assinado, então o Windows SmartScreen pode dizer que protegeu o seu PC. Clique em **Mais informações** e depois em **Executar assim mesmo**.
+
+### Pelo código-fonte
+
 Você precisa de:
 
 - **Windows**
@@ -87,6 +98,8 @@ py -3.12 -m owlback "D:\Gravacoes"
 ```
 
 A pasta é opcional. O Owlback encerra sozinho pouco depois que a janela é fechada, assim que terminar qualquer exportação ou download.
+
+Nos dois casos, as configurações ficam em `%LOCALAPPDATA%\Owlback`.
 
 ## Como usar
 
@@ -152,7 +165,7 @@ A pasta é opcional. O Owlback encerra sozinho pouco depois que a janela é fech
 - **Som:** decodificadores próprios (G.711 e IMA ADPCM), tocados com Web Audio
 - **Arquivos MP4:** ffmpeg, copiando o vídeo e convertendo só o som para AAC
 
-Não há framework nem etapa de build.
+Não há framework, nem etapa de build para rodar pelo código-fonte.
 
 ```
 Owlback.pyw            abre a janela
@@ -166,6 +179,7 @@ web/                   interface: página, estilo e módulos JavaScript
 tests/                 testes
 docs/                  capturas de tela, feitas com gravações sintéticas
 branding/              logo e ícones
+packaging/             o instalador para Windows
 ```
 
 Para rodar os testes (os que gravam MP4 também precisam do ffmpeg e do ffprobe):
@@ -175,6 +189,14 @@ py -3.12 -m unittest discover tests
 ```
 
 Eles usam pequenas gravações sintéticas e rodam em qualquer PC, e também no GitHub a cada mudança. Alguns testes extras usam gravações privadas e são pulados se `OWLBACK_TEST_FOLDER` não apontar para a pasta de referência ou se não houver um cartão do gravador conectado.
+
+O instalador é feito com PyInstaller e Inno Setup, e inclui uma versão LGPL do ffmpeg. Para gerá-lo, instale o Inno Setup (`winget install JRSoftware.InnoSetup`) e rode:
+
+```
+powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 1.0.0
+```
+
+Ele vai para `dist\`. Enviar uma tag como `v1.0.0` gera o instalador no GitHub e o anexa a essa versão.
 
 ## A fazer
 
@@ -188,6 +210,7 @@ Eles usam pequenas gravações sintéticas e rodam em qualquer PC, e também no 
 - [x] Salvar uma foto do quadro atual
 - [x] Barra lateral recolhível
 - [x] Instruções mais claras quando faltar o ffmpeg
+- [x] Instalador para Windows, sem instalar o Python e com o ffmpeg incluído
 
 ## Sugestões
 
@@ -196,7 +219,6 @@ Ideias em avaliação, ainda não planejadas:
 - Linha do tempo do dia, mostrando as falhas de cada câmera
 - Marcadores com anotações
 - Relatório SHA-256 dos arquivos salvos como prova
-- `.exe` portátil, sem instalar o Python
 
 Tem outra ideia ou um gravador que não está na lista? [Abra uma issue](../../issues/new/choose) com a marca, o modelo e o que aconteceu. Não publique placas, rostos nem locais.
 

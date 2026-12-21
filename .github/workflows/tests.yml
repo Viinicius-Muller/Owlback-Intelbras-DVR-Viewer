@@ -17,7 +17,10 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Install ffmpeg, for the MP4 tests
-        run: choco install ffmpeg --no-progress -y
+      # The ffmpeg of the installer, in the project's ffmpeg folder, where Owlback looks first. Not Chocolatey's:
+      # its ffmpeg.exe starts the real one, which outlives it when a cancelled export stops it.
+      - name: Get ffmpeg, for the MP4 tests
+        shell: pwsh
+        run: ./packaging/get-ffmpeg.ps1 -Destination ffmpeg -Probe
       - name: Run the tests
         run: python -m unittest discover tests -v
