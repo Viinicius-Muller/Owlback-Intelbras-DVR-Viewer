@@ -233,12 +233,14 @@ def write_file(folder, name, data):
 # ---------------------------------------------------------------- numbered files
 
 VOLUME_BLOCK, VOLUME_DATA = 4 << 20, 4096
+VOLUME_HEADER = 32
+VOLUME_INDEX_AT = 0x1820                    # entry of block 0 in the index
 
 
-def volume_block(video, data, index, recording, sequence, date=None, kind=7):
+def volume_block(video, data, index, recording, sequence, date=None, kind=7, event=1):
     """One block: a header with its CRC-32, then the frames."""
     header = struct.pack('<IH6sB5xH2xIH', sequence, kind, pack_bytes(date or video.start), video.channel - 1,
-                         recording, 1, index)
+                         recording, event, index)
     header += struct.pack('<I', zlib.crc32(header))
     return (header.ljust(VOLUME_DATA, b'\0') + data).ljust(VOLUME_BLOCK, b'\0')
 
@@ -253,10 +255,24 @@ def volume_blocks(video, recording, sequence=0, leftover=b''):
             for i, part in enumerate(parts)]
 
 
-def write_volume(folder, blocks, per_file=2):
+def write_volume(folder, blocks, per_file=2, extension='.dav'):
     """0001.dav, 0002.dav... with the blocks in this order."""
     for n, i in enumerate(range(0, len(blocks), per_file), 1):
-        write_file(folder, f'{n:04}.dav', b''.join(blocks[i:i + per_file]))
+        write_file(folder, f'{n:04}{extension}', b''.join(blocks[i:i + per_file]))
+
+
+def write_card_volume(folder, blocks, listed=None, per_file=2):
+    """0001, 0002... as on the card of an MVD 3204: block 0 is the index of the others.
+
+    listed: the blocks the index describes, if not the ones written.
+    """
+    index = bytearray(VOLUME_BLOCK)
+    index[4:6] = struct.pack('<H', 3)
+    index[0xA0:0xA7] = b'rmfs4.0'
+    for n, block in enumerate(listed or blocks, 1):
+        at = VOLUME_INDEX_AT + n * VOLUME_HEADER
+        index[at:at + VOLUME_HEADER] = block[:VOLUME_HEADER]
+    write_volume(folder, [bytes(index), *blocks], per_file, extension='')
 
 
 # ---------------------------------------------------------------- SD card

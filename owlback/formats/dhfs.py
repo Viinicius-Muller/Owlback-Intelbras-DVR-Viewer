@@ -12,6 +12,7 @@ import struct
 from dataclasses import dataclass
 from typing import NamedTuple
 
+from owlback.formats import block_volume
 from owlback.formats.base import RecordingError
 from owlback.formats.dhav import (HEADER_SIZE, TRAILER_SIZE, DhavSource, is_trailer, parse_header, unpack_date)
 from owlback.formats.extents import SECTOR, Extent, cut_extents, read_at
@@ -40,6 +41,7 @@ OLD_DATA_SEARCH = 5 << 19       # only the last block can hold leftovers
 STRAY_SEARCH = 64 << 10         # the pictures of an older recording at the start are a few
 
 DRIVE_REMOVABLE, DRIVE_FIXED = 2, 3
+SEM_FAILCRITICALERRORS = 1      # an empty card reader fails instead of asking for a disk
 
 
 def read_failure(error):
@@ -47,18 +49,27 @@ def read_failure(error):
 
 
 def find_cards():
-    """Drive letters that hold a recorder card."""
-    kernel32, cards = ctypes.windll.kernel32, []
+    """Drive letters that hold a recorder card: DHFS 4.1, or numbered files (MVD 3204)."""
+    kernel32, cards, previous = ctypes.windll.kernel32, [], ctypes.c_uint()
     mask = kernel32.GetLogicalDrives()
-    for i in range(26):
-        drive = chr(ord('A') + i) + ':'
-        if mask >> i & 1 and kernel32.GetDriveTypeW(drive + '\\') in (DRIVE_REMOVABLE, DRIVE_FIXED):
-            try:
-                if read_at(device_path(drive), 0, len(MAGIC)) == MAGIC:
+    kernel32.SetThreadErrorMode(SEM_FAILCRITICALERRORS, ctypes.byref(previous))
+    try:
+        for i in range(26):
+            drive = chr(ord('A') + i) + ':'
+            if mask >> i & 1 and kernel32.GetDriveTypeW(drive + '\\') in (DRIVE_REMOVABLE, DRIVE_FIXED):
+                if is_card(drive) or block_volume.has_index(drive + '\\'):
                     cards.append(drive)
-            except OSError:
-                pass            # empty reader or disk without permission
+    finally:
+        kernel32.SetThreadErrorMode(previous.value, None)
     return cards
+
+
+def is_card(drive):
+    """Does the drive hold a DHFS 4.1 card?"""
+    try:
+        return read_at(device_path(drive), 0, len(MAGIC)) == MAGIC
+    except OSError:
+        return False            # empty reader or disk without permission
 
 
 def device_path(drive):

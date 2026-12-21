@@ -61,9 +61,9 @@ class App:
                 self.library = self.read_folder(self.settings.folder)
             return self.library
 
-    def read_folder(self, folder):
+    def read_folder(self, folder, drive=None):
         try:
-            return FolderLibrary(folder, self.report_scan)
+            return FolderLibrary(folder, self.report_scan, drive)
         finally:
             self.scan = 0, 0
 
@@ -90,7 +90,9 @@ class App:
             raise RecordingError('no_card')
         current = getattr(self.library, 'drive', None)
         following = (cards.index(current) + 1) % len(cards) if current in cards else 0
-        self.library = dhfs.CardLibrary(cards[following])
+        drive = cards[following]
+        # an older recorder card holds numbered files, read as a folder
+        self.library = dhfs.CardLibrary(drive) if dhfs.is_card(drive) else self.read_folder(drive + '\\', drive)
         return self.library
 
     def destination(self):

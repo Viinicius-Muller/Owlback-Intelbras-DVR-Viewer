@@ -97,8 +97,9 @@ class Library(ABC):
 
 
 class FolderLibrary(Library):
-    def __init__(self, folder, progress=lambda done, total: None):
+    def __init__(self, folder, progress=lambda done, total: None, drive=None):
         super().__init__(folder)
+        self.drive = drive          # the recorder card that holds the folder, if any
         self.videos = defaultdict(list)         # recorder -> videos to be joined by hour
         numbered, others = self.sort_files()
         self.add_others(others)
@@ -117,8 +118,8 @@ class FolderLibrary(Library):
             extension = os.path.splitext(name)[1].lower()
             if extension in COMMON_EXTENSIONS:
                 self.reject(path, COMMON)
-            elif extension not in RECORDER_EXTENSIONS:
-                continue
+            elif extension not in RECORDER_EXTENSIONS and not block_volume.is_numbered(name, size):
+                continue            # 0001, 0002... without extension are the files of a recorder card
             elif not size:
                 self.reject(path, EMPTY)
             elif description := dhav.describe_name(name):
@@ -140,11 +141,12 @@ class FolderLibrary(Library):
                     self.recordings.append(found)
 
     def read_numbered(self, folder, paths, progress):
-        saved = FolderIndex(folder, paths)
+        index = block_volume.find_index(paths)
+        saved = FolderIndex(folder, paths, index and index.digest())
         rows = saved.load()
         if rows is not None:
             return block_volume.from_rows(rows, paths)
-        videos, unreadable = block_volume.read_videos(paths, progress)
+        videos, unreadable = block_volume.read_videos(paths, progress, index)
         for path in unreadable:
             self.reject(path, UNREADABLE)
         if not videos:
@@ -153,6 +155,9 @@ class FolderLibrary(Library):
         elif not unreadable:
             saved.save(block_volume.to_rows(videos, paths))
         return videos
+
+    def to_json(self):
+        return {**super().to_json(), 'card': self.drive} if self.drive else super().to_json()
 
     def reject(self, path, reason):
         extension = os.path.splitext(path)[1].lower() if reason == UNKNOWN else ''
