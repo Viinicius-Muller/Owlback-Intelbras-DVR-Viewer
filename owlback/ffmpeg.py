@@ -8,13 +8,24 @@ from owlback import audio, mp4
 from owlback.formats.base import RecordingError
 
 USUAL_PATH = r'C:\ffmpeg\bin\ffmpeg.exe'
+WINGET_LINKS = r'Microsoft\WinGet\Links'    # where winget puts the programs it installs, per user or machine
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 AUDIO_BITRATE = '32k'                   # enough for the 8 kHz mono sound of the recorders
 
 
+def ffmpeg_places():
+    """Where ffmpeg may be, in order.
+
+    The winget folders are named because the PATH Owlback started with does not have them until it restarts.
+    """
+    winget = [os.path.join(os.environ[name], WINGET_LINKS, 'ffmpeg.exe')
+              for name in ('LOCALAPPDATA', 'ProgramFiles') if os.environ.get(name)]
+    return [shutil.which('ffmpeg'), USUAL_PATH, *winget]
+
+
 def find_ffmpeg():
-    path = shutil.which('ffmpeg') or USUAL_PATH
-    return path if os.path.isfile(path) else None
+    """Looked up each time, so that ffmpeg can be installed while Owlback is open."""
+    return next((path for path in ffmpeg_places() if path and os.path.isfile(path)), None)
 
 
 def require_ffmpeg():

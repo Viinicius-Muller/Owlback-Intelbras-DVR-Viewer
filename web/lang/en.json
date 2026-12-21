@@ -208,7 +208,7 @@
  "error.export_failed": "Exporting to {folder} failed: {reason}",
  "error.export_range": "The end has to be after the start, at most 24 hours later",
  "error.ffmpeg_failed": "ffmpeg could not write the file",
- "error.ffmpeg_missing": "ffmpeg not found",
+ "error.ffmpeg_missing": "Saving as MP4 needs ffmpeg, which was not found. To install it, open Windows Terminal and type winget install Gyan.FFmpeg, or download it from ffmpeg.org and put ffmpeg.exe in C:\\ffmpeg\\bin. Then just try again, without closing Owlback. The original format does not need ffmpeg.",
  "error.file_failed": "{name}: {reason}",
  "error.folder_changed": "The open folder changed. Try again.",
  "error.folder_missing": "The folder does not exist: {path}",

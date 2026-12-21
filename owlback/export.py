@@ -121,6 +121,9 @@ class Export(Job):
     def status(self):
         return {**super().status(), 'outputs': self.outputs, 'warnings': self.warnings}
 
+    def check(self):
+        require_ffmpeg()
+
     def work(self):
         for i, channel in enumerate(sorted(self.cameras)):
             if self.cancelled:
@@ -280,6 +283,9 @@ class Download(Job):
     # ------------------------------------------------ before starting
 
     def estimate(self):
+        """Also tells, before the user tries, that MP4 needs ffmpeg."""
+        if not self.is_copy:
+            require_ffmpeg()
         return {'count': len(self.items), 'have': self.skipped, 'bytes': self.total_bytes,
                 'free': max(0, shutil.disk_usage(self.folder).free - RESERVED_SPACE)}
 
@@ -291,8 +297,6 @@ class Download(Job):
         free = self.estimate()['free']
         if self.total_bytes > free:
             raise RecordingError('does_not_fit', needed_size=self.total_bytes, free_size=free)
-        if not self.is_copy:
-            require_ffmpeg()
 
     def is_inside_library(self):
         if not os.path.isdir(self.library.folder):

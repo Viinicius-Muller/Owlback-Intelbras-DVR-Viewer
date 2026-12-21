@@ -23,6 +23,9 @@ class SlowJob(server.Export):
         self.release = release
         time.sleep(.05)
 
+    def check(self):
+        pass
+
     def work(self):
         self.release.wait(10)
 
@@ -171,6 +174,19 @@ class ServerTest(ServerTestCase):
         self.assertEqual((status['state'], status['saved']), ('done', 2))
         self.assert_refused(422, self.post, '/api/download', {**wanted, 'ids': []})
         self.assert_refused(400, self.post, '/api/download', {**wanted, 'format': 'exe'})
+
+    def test_mp4_without_ffmpeg_is_refused_before_starting(self):
+        key = self.get_json('/api/library')['key']
+        requests = {'/api/estimate': {'lib': key, 'ids': [0], 'format': 'mp4'},
+                    '/api/download': {'lib': key, 'ids': [0], 'format': 'mp4'},
+                    '/api/export': {'lib': key, 'start': START, 'end': START + 10, 'cams': [1]}}
+        with mock.patch('owlback.ffmpeg.find_ffmpeg', return_value=None):
+            for path, data in requests.items():
+                with self.subTest(path), self.assertRaises(urllib.error.HTTPError) as caught:
+                    self.post(path, data)
+                with caught.exception as error:
+                    self.assertEqual((error.code, json.load(error)['error']['code']), (422, 'ffmpeg_missing'))
+        self.assertEqual(self.app.jobs, {})
 
     def test_one_job_at_a_time(self):
         release, together, results = threading.Event(), threading.Barrier(5), []

@@ -1,8 +1,11 @@
 import os
 import shutil
+import tempfile
 import time
+import unittest
 from unittest import mock
 
+from owlback import ffmpeg
 from owlback.export import Download, Export
 from owlback.formats.base import RecordingError, message
 from owlback.library import FolderLibrary
@@ -22,6 +25,19 @@ class ExportTestCase(FolderTestCase):
         job.check()
         job.run()
         return job
+
+
+class FindFfmpegTest(unittest.TestCase):
+    def test_installed_with_winget_while_owlback_is_open(self):
+        with tempfile.TemporaryDirectory() as folder:
+            nowhere = {'PATH': folder, 'LOCALAPPDATA': folder, 'ProgramFiles': folder}
+            with mock.patch.dict(os.environ, nowhere), \
+                    mock.patch.object(ffmpeg, 'USUAL_PATH', os.path.join(folder, 'ffmpeg.exe')):
+                self.assertIsNone(ffmpeg.find_ffmpeg())
+                path = os.path.join(folder, ffmpeg.WINGET_LINKS, 'ffmpeg.exe')
+                os.makedirs(os.path.dirname(path))
+                open(path, 'wb').close()
+                self.assertEqual(ffmpeg.find_ffmpeg(), path)
 
 
 @needs_ffmpeg

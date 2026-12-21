@@ -208,7 +208,7 @@
  "error.export_failed": "Falha ao exportar para {folder}: {reason}",
  "error.export_range": "O fim precisa ser depois do início, com no máximo 24 horas",
  "error.ffmpeg_failed": "O ffmpeg não conseguiu gravar o arquivo",
- "error.ffmpeg_missing": "ffmpeg não encontrado",
+ "error.ffmpeg_missing": "Para salvar em MP4 é preciso o ffmpeg, que não foi encontrado. Para instalar, abra o Terminal do Windows e digite winget install Gyan.FFmpeg, ou baixe-o em ffmpeg.org e coloque o ffmpeg.exe em C:\\ffmpeg\\bin. Depois é só tentar de novo, sem fechar o Owlback. O formato original não precisa do ffmpeg.",
  "error.file_failed": "{name}: {reason}",
  "error.folder_changed": "A pasta aberta mudou. Tente de novo.",
  "error.folder_missing": "A pasta não existe: {path}",
