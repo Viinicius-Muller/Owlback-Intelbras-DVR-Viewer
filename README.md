@@ -71,6 +71,17 @@ Both card tests used the same 128 GB card, full of Intelbras recordings. These a
 
 ## Getting started
 
+### Installer
+
+Download `Owlback-Setup-<version>.exe` from the [latest release](../../releases/latest) and run it. It installs for your Windows user only, without asking for an administrator, and already includes ffmpeg for saving MP4. It adds Owlback to the Start menu, and an uninstaller in Windows Settings.
+
+You need Windows 10 or 11 (64-bit) and Microsoft Edge, which comes with Windows, or Google Chrome.
+
+> [!NOTE]
+> The installer is not signed, so Windows SmartScreen may say it protected your PC. Click **More info**, then **Run anyway**.
+
+### From the source code
+
 You need:
 
 - **Windows**
@@ -87,6 +98,8 @@ py -3.12 -m owlback "D:\Recordings"
 ```
 
 The folder is optional. Owlback stops by itself shortly after you close its window, once any export or download has finished.
+
+Either way, settings are kept in `%LOCALAPPDATA%\Owlback`.
 
 ## Usage
 
@@ -154,7 +167,7 @@ The interface starts in Portuguese. To change to English, click the gear at the 
 - **Sound:** built-in decoders (G.711 and IMA ADPCM), played with Web Audio
 - **MP4 files:** ffmpeg, copying the video and converting only the sound to AAC
 
-There is no framework and no build step.
+There is no framework, and no build step to run it from the source code.
 
 ```
 Owlback.pyw            opens the window
@@ -168,6 +181,7 @@ web/                   interface: page, style and JavaScript modules
 tests/                 tests
 docs/                  screenshots, made from synthetic recordings
 branding/              logo and icons
+packaging/             the Windows installer
 ```
 
 To run the tests (those that write MP4 also need ffmpeg and ffprobe):
@@ -177,6 +191,14 @@ py -3.12 -m unittest discover tests
 ```
 
 They use small synthetic recordings and run on any PC, and on GitHub with every change. A few extra tests use private recordings and are skipped unless `OWLBACK_TEST_FOLDER` points to the reference folder, or a recorder card is connected.
+
+The installer is made with PyInstaller and Inno Setup, and includes an LGPL build of ffmpeg. To build it, install Inno Setup (`winget install JRSoftware.InnoSetup`) and run:
+
+```
+powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 1.0.0
+```
+
+It goes to `dist\`. Pushing a tag such as `v1.0.0` builds it on GitHub and attaches it to that release.
 
 ## To-do
 
@@ -190,6 +212,7 @@ They use small synthetic recordings and run on any PC, and on GitHub with every 
 - [x] Save a snapshot of the current frame
 - [x] Collapsible sidebar
 - [x] Clearer instructions when ffmpeg is missing
+- [x] Windows installer, with no Python to install and ffmpeg included
 
 ## Suggestions
 
@@ -198,7 +221,6 @@ Ideas under consideration, not planned yet:
 - Day timeline showing where each camera has gaps
 - Bookmarks with notes
 - SHA-256 report for files saved as evidence
-- Portable `.exe`, with no Python installation
 
 Have another idea, or a recorder that is not on the list? [Open an issue](../../issues/new/choose) with the brand, the model and what happened. Please do not post licence plates, faces or locations.
 

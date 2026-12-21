@@ -10,6 +10,10 @@ __pycache__/
 *.pyc
 .venv/
 
+# the installer and what goes into it: packaging/build.ps1
+/build/
+/dist/
+
 # recordings and videos
 *.dav
 *.264
