@@ -4,8 +4,10 @@ import os
 import subprocess
 import sys
 
+from owlback.config import FROZEN
 from owlback.ffmpeg import NO_WINDOW
 
+PICK_FOLDER = '--pick-folder'   # Owlback.exe has no Python to run SCRIPT with: it runs SCRIPT itself when given this
 SCRIPT = '''
 import json, sys, tkinter as tk
 from tkinter import filedialog
@@ -19,7 +21,8 @@ sys.stdout.write(json.dumps(path or ""))
 
 def pick_folder(title, start):
     """The chosen folder, or '' if the user gave up."""
-    result = subprocess.run([sys.executable, '-I', '-c', SCRIPT, title, start], stdout=subprocess.PIPE,
+    command = [sys.executable, PICK_FOLDER] if FROZEN else [sys.executable, '-I', '-c', SCRIPT]
+    result = subprocess.run([*command, title, start], stdout=subprocess.PIPE,
                             stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
     path = json.loads(result.stdout or b'""')
     return os.path.normpath(path) if path else ''

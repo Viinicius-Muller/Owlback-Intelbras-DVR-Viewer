@@ -5,8 +5,10 @@ import shutil
 import subprocess
 
 from owlback import audio, mp4
+from owlback.config import APP_FOLDER
 from owlback.formats.base import RecordingError
 
+BUNDLED_PATH = os.path.join(APP_FOLDER, 'ffmpeg', 'ffmpeg.exe')    # put there by the installer
 USUAL_PATH = r'C:\ffmpeg\bin\ffmpeg.exe'
 WINGET_LINKS = r'Microsoft\WinGet\Links'    # where winget puts the programs it installs, per user or machine
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
@@ -20,7 +22,7 @@ def ffmpeg_places():
     """
     winget = [os.path.join(os.environ[name], WINGET_LINKS, 'ffmpeg.exe')
               for name in ('LOCALAPPDATA', 'ProgramFiles') if os.environ.get(name)]
-    return [shutil.which('ffmpeg'), USUAL_PATH, *winget]
+    return [BUNDLED_PATH, shutil.which('ffmpeg'), USUAL_PATH, *winget]
 
 
 def find_ffmpeg():

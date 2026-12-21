@@ -32,6 +32,7 @@ class FindFfmpegTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             nowhere = {'PATH': folder, 'LOCALAPPDATA': folder, 'ProgramFiles': folder}
             with mock.patch.dict(os.environ, nowhere), \
+                    mock.patch.object(ffmpeg, 'BUNDLED_PATH', os.path.join(folder, 'ffmpeg', 'ffmpeg.exe')), \
                     mock.patch.object(ffmpeg, 'USUAL_PATH', os.path.join(folder, 'ffmpeg.exe')):
                 self.assertIsNone(ffmpeg.find_ffmpeg())
                 path = os.path.join(folder, ffmpeg.WINGET_LINKS, 'ffmpeg.exe')

@@ -1,12 +1,19 @@
 """Locations and the user's preferences."""
 import json
 import os
+import sys
 from dataclasses import asdict, dataclass, fields
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CONFIG_FILE = os.path.join(ROOT, 'config.json')
+FROZEN = getattr(sys, 'frozen', False)     # running as Owlback.exe, built by PyInstaller
+# The page and the icon. In Owlback.exe they are unpacked next to it, in _internal.
+ROOT = sys._MEIPASS if FROZEN else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# The installed program, or the project folder. The installer puts ffmpeg here, in ffmpeg\ffmpeg.exe.
+APP_FOLDER = os.path.dirname(sys.executable) if FROZEN else ROOT
 WEB_FOLDER = os.path.join(ROOT, 'web')
-CACHE_FOLDER = os.path.join(os.environ.get('LOCALAPPDATA') or os.path.expanduser('~'), 'Owlback')
+# Settings and caches: not next to the program, where Windows does not let it write once installed.
+DATA_FOLDER = CACHE_FOLDER = os.path.join(os.environ.get('LOCALAPPDATA') or os.path.expanduser('~'), 'Owlback')
+CONFIG_FILE = os.path.join(DATA_FOLDER, 'config.json')
+OLD_CONFIG_FILE = None if FROZEN else os.path.join(ROOT, 'config.json')    # where it was, read until moved
 
 
 def write_json(path, data, **options):
@@ -58,8 +65,10 @@ class Settings:
         self.volume = min(1.0, max(0.0, self.volume))
 
     @classmethod
-    def load(cls, path):
-        """Missing or invalid values fall back to the defaults."""
+    def load(cls, path, old_path=None):
+        """Missing or invalid values fall back to the defaults. old_path is read if path does not exist yet."""
+        if old_path and not os.path.exists(path):
+            path = old_path
         try:
             with open(path, encoding='utf-8') as f:
                 saved = json.load(f)

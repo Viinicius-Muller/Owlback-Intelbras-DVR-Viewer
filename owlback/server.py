@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from owlback import audio, keep_awake, mp4
-from owlback.config import CONFIG_FILE, WEB_FOLDER, Settings
+from owlback.config import CONFIG_FILE, OLD_CONFIG_FILE, WEB_FOLDER, Settings
 from owlback.export import DOWNLOAD_FORMATS, Download, Export, save_picture
 from owlback.folder_picker import pick_folder
 from owlback.formats import dhfs
@@ -39,7 +39,8 @@ class App:
 
     def __init__(self, folder=None, config=CONFIG_FILE):
         self.token = secrets.token_urlsafe(24)
-        self.config, self.settings = config, Settings.load(config)
+        self.config = config
+        self.settings = Settings.load(config, OLD_CONFIG_FILE if config == CONFIG_FILE else None)
         if folder:
             self.settings.folder = folder
         self.library = None

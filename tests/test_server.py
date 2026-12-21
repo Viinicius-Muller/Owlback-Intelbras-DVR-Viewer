@@ -242,6 +242,17 @@ class SettingsTest(FolderTestCase):
                 f.write(broken)
             self.assertEqual(Settings.load(path).folder, '')
 
+    def test_moved_from_the_project_folder(self):
+        """Saved settings are read from where they were until they are saved in the new place."""
+        old, new = os.path.join(self.source, 'config.json'), os.path.join(self.dest, 'Owlback', 'config.json')
+        Settings('a', 'b').save(old)
+        settings = Settings.load(new, old)
+        self.assertEqual(settings, Settings('a', 'b'))
+        settings.folder = 'c'
+        settings.save(new)
+        self.assertEqual(Settings.load(new, old).folder, 'c')
+        self.assertEqual(Settings.load(old).folder, 'a')
+
     def test_page_changes(self):
         settings = Settings()
         settings.update({'date_folders': True, 'volume': 0, 'side_width': 10_000, 'language': 'en'})
