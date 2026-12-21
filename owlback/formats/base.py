@@ -8,10 +8,13 @@ from bisect import bisect_right
 from dataclasses import dataclass, field
 
 from owlback import h264
+from owlback.audio import AudioChunk
 
 SEGMENT_SECONDS = 20.0
 MAX_SEGMENT_BYTES = 48 << 20
 GAP_SECONDS = 2.0               # clock jump that counts as a hole in the recording
+MAX_AUDIO_OFFSET = 1.0          # seconds between a sound frame and the picture before it
+LATE_SOUND = 0.25               # sound frames are saved up to this late, after the next picture
 LAST_FRAME_SECONDS = 0.1        # duration given to a frame with nothing after it
 SEARCH_CHUNK = 256 << 10
 SPS_SEARCH_BYTES = 512          # the SPS is at the very beginning of a key frame
@@ -93,6 +96,7 @@ class Frame:
     is_key: bool
     date: int                   # whole seconds
     counter: int                # milliseconds, with no relation to the date
+    is_audio: bool
 
 
 @dataclass(slots=True)
@@ -114,6 +118,8 @@ class Segment:
     pps: bytes
     width: int
     height: int
+    audio: list = field(default_factory=list)     # AudioChunk, when asked for
+    has_audio: bool = False
 
 
 class FrameSource(ABC):
@@ -147,6 +153,14 @@ class FrameSource(ABC):
     @abstractmethod
     def picture_size(self, key_frame):
         """(width, height). Raises RecordingError if the codec is not supported."""
+
+    def decode_audio(self, frame):
+        """(rate, 16-bit samples) of an audio frame, or None if its format is not known."""
+        return None
+
+    def audio_offset(self, picture, frame):
+        """Seconds from a picture to a sound frame, by the counter. Sound may be saved a little late."""
+        return (frame.counter - picture.counter) / 1000
 
     def fits(self, frame):
         """Does the frame end inside its own video? The last one may be only half written."""
@@ -205,17 +219,19 @@ class FrameSource(ABC):
                 return low
             low = key.position
 
-    def read_segment(self, position, wanted=None, continues_at=None, seconds=SEGMENT_SECONDS, keys_only=False):
+    def read_segment(self, position, wanted=None, continues_at=None, seconds=SEGMENT_SECONDS, keys_only=False,
+                     audio=False):
         """Read from the key frame at `position` until about `seconds` past the useful start.
 
         wanted: drop the pictures that are not needed to show this time.
         continues_at: exact time of the first frame, when continuing the previous segment.
         keys_only: for high speeds.
+        audio: also read the sound, on the same clock as the pictures.
 
         Stretches without readable video are skipped.
         """
         while True:
-            reader = SegmentReader(self, wanted, continues_at, seconds, keys_only)
+            reader = SegmentReader(self, wanted, continues_at, seconds, keys_only, audio)
             segment = reader.read(position)
             if segment:
                 return segment
@@ -230,10 +246,10 @@ class FrameSource(ABC):
 class SegmentReader:
     """Builds one Segment, frame by frame."""
 
-    def __init__(self, source, wanted, continues_at, seconds, keys_only):
+    def __init__(self, source, wanted, continues_at, seconds, keys_only, with_audio=False):
         self.source, self.wanted, self.continues_at = source, wanted, continues_at
-        self.seconds, self.keys_only = seconds, keys_only
-        self.frames, self.bytes = [], 0
+        self.seconds, self.keys_only, self.with_audio = seconds, keys_only, with_audio
+        self.frames, self.bytes, self.audio, self.has_audio = [], 0, [], False
         self.sps = self.pps = self.picture_size = None
         self.time = 0.0             # of the last frame, counted from the first one
         self.previous = None
@@ -253,6 +269,10 @@ class SegmentReader:
         frame = self.source.frame_at(position)
         if not frame:
             return self.skip_damage(position)
+        if frame.is_audio:
+            self.has_audio = True
+            if self.with_audio and self.previous:
+                self.add_audio(frame)
         if not frame.is_video or not (self.previous or frame.is_key):
             return frame.end
         elapsed = self.source.elapsed(self.previous, frame) if self.previous else 0.0
@@ -316,6 +336,13 @@ class SegmentReader:
             self.frames.append(VideoFrame(self.time, bytes(data), frame.is_key))
             self.bytes += len(data)
 
+    def add_audio(self, frame):
+        """Timed from the last picture. Its counter is shared with the pictures."""
+        offset = self.source.audio_offset(self.previous, frame)
+        decoded = self.source.decode_audio(frame) if abs(offset) <= MAX_AUDIO_OFFSET else None
+        if decoded:
+            self.audio.append(AudioChunk(self.time + offset, *decoded))
+
     def build(self):
         origin, end = self.origin, self.time
         if self.continues_at is not None and abs(self.continues_at - origin) < 1.5:
@@ -324,9 +351,13 @@ class SegmentReader:
             end += LAST_FRAME_SECONDS
         for frame in self.frames:
             frame.time += origin
+        for chunk in self.audio:
+            chunk.time += origin
         frames = self.frames[self.first_useful():]
+        sound_from = frames[0].time - LATE_SOUND
+        audio = sorted((chunk for chunk in self.audio if chunk.time >= sound_from), key=lambda chunk: chunk.time)
         return Segment(frames, frames[0].time, origin + end, self.next_position, self.has_gap,
-                       self.sps, self.pps, *self.picture_size)
+                       self.sps, self.pps, *self.picture_size, audio, self.has_audio)
 
     def first_useful(self):
         """Index of the last key frame up to the wanted time."""

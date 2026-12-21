@@ -37,6 +37,7 @@ export class Tile {
   load(recording, time) {
     this.stop();
     this.recording = recording;
+    this.hasAudio = false;
     this.buffer = null;
     this.operations = Promise.resolve();
     if (this.source) URL.revokeObjectURL(this.source);
@@ -120,6 +121,7 @@ export class Tile {
         await this.change(() => { if (isWanted()) this.buffer.appendBuffer(segment.data); });
         if (!isWanted()) return;
         this.from ??= segment.start;
+        this.hasAudio ||= segment.hasAudio;
         this.upTo = segment.end;
         this.next = segment.next;
         this.done = segment.next < 0;
@@ -141,7 +143,7 @@ export class Tile {
     const header = name => reply.headers.get('X-' + name);
     return {
       data: await reply.arrayBuffer(), codec: header('Codec'), start: +header('Start'), end: +header('End'),
-      next: +header('Next'), hasGap: header('Gap') === '1',
+      next: +header('Next'), hasGap: header('Gap') === '1', hasAudio: header('Audio') === '1',
     };
   }
 

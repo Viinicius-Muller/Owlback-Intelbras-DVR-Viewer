@@ -8,7 +8,7 @@ import calendar
 import struct
 from dataclasses import dataclass
 
-from owlback import h264
+from owlback import audio, h264
 from owlback.formats.base import SPS_SEARCH_BYTES, Frame, FrameSource, H265Error, RecordingError
 from owlback.formats.extents import round_up
 
@@ -18,12 +18,18 @@ TAGS = {KEY, DELTA, AUDIO}
 
 HEADER = struct.Struct('<B3sHBBHBB')    # camera, tag, size (16 + 8 bits), checksum, size of the fields, ?, count
 FIELD = struct.Struct('<BB2x')          # kind, size including these 4 bytes
-PICTURE, DATE, COUNTER = 1, 2, 3
+PICTURE, DATE, COUNTER, AUDIO_FORMAT = 1, 2, 3, 5
 KNOWN_FIELDS_SIZE = 64                  # the fields used here come first
 MAX_FIELDS_SIZE = 4096
 ALIGNMENT = 32
 
 COUNTER_TOLERANCE = 1.2                 # seconds between the counter and the date
+
+# sound: the first byte of the format field says the codec; the data comes in a HiSilicon
+# frame: 00 01, its size in 16-bit words, 00
+AUDIO_DECODERS = {0x20: audio.decode_dvi4, 0x22: audio.decode_ulaw}
+AUDIO_RATE = 8000
+HISILICON_MARK, HISILICON_HEADER = b'\x00\x01', 4
 DEFAULT_PICTURE_SIZE = (1280, 720)
 H265_PARAMETER_SETS = range(32, 35)     # NAL units only found in H.265
 
@@ -33,6 +39,7 @@ class DcFrame(Frame):
     channel: int
     picture_size: tuple
     key: Frame = None           # the key frame before this one
+    audio_format: bytes = b''
 
 
 def pack_seconds(year, month, day, hour, minute, second):
@@ -71,7 +78,8 @@ def parse_frame(data, position=0):
     payload = HEADER.size + fields_size
     return DcFrame(position, position + round_up(payload + size, ALIGNMENT), position + payload, size,
                    tag in (KEY, DELTA), tag == KEY, date, int.from_bytes(fields[COUNTER][:8], 'little'),
-                   camera + 1, parse_picture_size(fields.get(PICTURE, b'')))
+                   tag == AUDIO, camera + 1, parse_picture_size(fields.get(PICTURE, b'')),
+                   audio_format=fields.get(AUDIO_FORMAT, b''))
 
 
 def parse_picture_size(field):
@@ -116,6 +124,14 @@ class DcSource(FrameSource):
         key = previous if previous.is_key else previous.key
         adjustment = frame.date - key.date - (frame.counter - key.counter) / 1000
         return by_counter if abs(adjustment) <= COUNTER_TOLERANCE else by_counter + adjustment
+
+    def decode_audio(self, frame):
+        decoder = AUDIO_DECODERS.get(frame.audio_format[0]) if frame.audio_format else None
+        data = self.payload(frame) if decoder else b''
+        if data[:2] != HISILICON_MARK:
+            return None
+        size = 2 * int.from_bytes(data[2:4], 'little')
+        return AUDIO_RATE, decoder(data[HISILICON_HEADER:HISILICON_HEADER + size])
 
     def picture_size(self, key_frame):
         nals = h264.split_nals(self.payload(key_frame, SPS_SEARCH_BYTES))

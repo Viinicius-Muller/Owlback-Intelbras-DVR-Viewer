@@ -84,6 +84,23 @@ class ServerTest(ServerTestCase):
         for wrong in ({'id': 99}, {'id': -1}, {'scale': 99}):
             self.assert_refused(400, self.get, '/api/segment', t=0, **{**query, **wrong})
 
+    def test_sound(self):
+        Video(channel=3, audio=True).save(self.source)
+        library = self.get_json('/api/library')
+        query = {'lib': library['key'], 'id': library['slots'][0]['cams']['3']['id']}
+        with self.get('/api/segment', t=START, epoch=START, **query) as reply:
+            self.assertEqual(reply.headers['X-Audio'], '1')
+        with self.get('/api/audio', t=START + 5, **query) as reply:
+            self.assertEqual((float(reply.headers['X-Start']), reply.headers['X-Rate']), (START + 5, '8000'))
+            self.assertAlmostEqual(len(reply.read()) / 2 / 8000, 20, delta=.1)
+            following, end = reply.headers['X-Next'], float(reply.headers['X-End'])
+        with self.get('/api/audio', off=following, base=end, **query) as reply:
+            self.assertAlmostEqual(float(reply.headers['X-Start']), end, delta=.1)
+            self.assertEqual(reply.headers['X-Next'], '-1')
+        query['id'] = library['slots'][0]['cams']['1']['id']
+        with self.get('/api/audio', t=START, **query) as reply:
+            self.assertEqual((reply.headers['X-Rate'], reply.read()), ('0', b''))
+
     def test_unreadable_end_is_an_empty_reply(self):
         Video(seconds=40, channel=3, without_headers=(20, 40)).save(self.source)
         library = self.get_json('/api/library')

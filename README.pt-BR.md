@@ -30,6 +30,10 @@ Os dois testes de cartão usaram o mesmo cartão de 128 GB, cheio de gravações
 - Velocidades de 0,5× a 32×
 - Ir direto para uma data e hora
 - Gravações listadas por dia, com filtros de dias e câmeras
+- Som em sincronia com o vídeo, de uma câmera por vez
+- Salva uma foto das câmeras em PNG, na resolução do próprio vídeo
+- A lista da esquerda pode ser recolhida ou ter a largura ajustada
+- Interface em português ou inglês
 
 **Cartão SD**
 
@@ -38,10 +42,12 @@ Os dois testes de cartão usaram o mesmo cartão de 128 GB, cheio de gravações
 
 **Salvar vídeos**
 
-- Exporta um trecho para MP4, um arquivo por câmera, sem recomprimir o vídeo
+- Exporta um trecho para MP4, um arquivo por câmera, sem recomprimir o vídeo; o som vai junto, em AAC
 - Baixa dias inteiros, com escolha das câmeras, no formato original (cópia idêntica) ou em `.mp4`
 - Mostra antes o tamanho estimado e o espaço livre no disco
 - Pula as gravações já salvas, então um download interrompido pode ser continuado
+- Se quiser, separa os downloads em uma pasta por dia
+- Impede a suspensão do PC durante downloads e exportações e, se quiser, durante a reprodução
 
 **Segurança**
 
@@ -91,11 +97,17 @@ A pasta é opcional. O Owlback encerra sozinho pouco depois que a janela é fech
 
 **Assistir:** **Reproduzir** inicia e pausa todas as câmeras juntas. Use **Velocidade** para mudar a velocidade, **Ir para** para ir a uma data e hora e **Filtros** para limitar os dias e as câmeras exibidos.
 
+**Ouvir:** o leitor começa no mudo. Clique no ícone do alto-falante para ligar o som e use o controle ao lado para o volume, que fica salvo. Só uma câmera é ouvida: a ampliada ou, na grade, a primeira visível com som, marcada com um pequeno alto-falante. O som toca só em 1×.
+
 **Exportar um trecho:** use **Marcar início** e **Marcar fim** e depois **Exportar MP4**. O trecho pode ter até 24 horas e pode começar cerca de 2 segundos antes do início marcado.
+
+**Salvar foto:** **Salvar foto** grava um PNG da câmera ampliada ou, na grade, um por câmera visível, na pasta de destino.
 
 **Baixar dias inteiros:** clique em **Baixar gravações**, escolha os dias, as câmeras e o formato e depois clique em **Baixar**. Em **Alterar** você define a pasta de destino.
 
 **Ampliar uma câmera:** dê dois cliques nela. Dois cliques de novo voltam para a grade.
+
+**Configurações:** a engrenagem, no canto inferior direito, define a pasta de destino, as pastas por dia, a suspensão do PC e o idioma. A lista da esquerda recolhe pela seta no topo, e a borda dela pode ser arrastada para mudar a largura.
 
 ### Atalhos de teclado
 
@@ -106,6 +118,9 @@ A pasta é opcional. O Owlback encerra sozinho pouco depois que a janela é fech
 | Número da câmera | Mostrar só aquela câmera |
 | 0 | Mostrar todas as câmeras |
 | F | Tela cheia |
+| M | Ligar ou desligar o som |
+| P | Salvar foto |
+| L | Recolher ou expandir a lista |
 
 ## Ajuda
 
@@ -117,10 +132,10 @@ A pasta é opcional. O Owlback encerra sozinho pouco depois que a janela é fech
 | O cartão não é encontrado | Reconecte e tente de novo; clique em Cancelar se o Windows pedir para formatar |
 | A pasta não mostra gravações | Confira se ela tem arquivos `.dav` ou `.264`. Os que não podem ser abertos aparecem em “Outros”, com o motivo |
 | "Este vídeo usa H.265" ou "Codec de vídeo não suportado" | A gravação não é H.264; ainda é possível baixá-la no formato original |
+| O ícone do alto-falante está apagado | A gravação não tem som, ou a velocidade não é 1× |
 
 ### Limitações conhecidas
 
-- Ainda não há som, nem na reprodução nem nos arquivos MP4. O download no formato original mantém o áudio.
 - Os arquivos `.264` costumam ter um dia inteiro, e o download no formato original salva o arquivo inteiro. Em `.mp4`, cada hora vira um arquivo.
 - Os arquivos numerados não têm um original para cada gravação, por isso são salvos em `.264`, que o Owlback abre.
 - Acima de 8×, só os quadros-chave são exibidos.
@@ -130,13 +145,15 @@ A pasta é opcional. O Owlback encerra sozinho pouco depois que a janela é fech
 - **Servidor:** Python 3.12, somente biblioteca padrão (`http.server`, `ctypes`, `tkinter`)
 - **Interface:** HTML, CSS e JavaScript puros, com vídeo por Media Source Extensions
 - **Vídeo:** leitores próprios de todos os formatos do gravador e um empacotador MP4 que não recomprime
-- **Arquivos MP4:** ffmpeg, em modo de cópia
+- **Som:** decodificadores próprios (G.711 e IMA ADPCM), tocados com Web Audio
+- **Arquivos MP4:** ffmpeg, copiando o vídeo e convertendo só o som para AAC
 
 Não há framework nem etapa de build.
 
 ```
 Owlback.pyw            abre a janela
 owlback/formats/       formatos de gravação: .dav (DHAV), cartão SD (DHFS 4.1), .264 e .dav numerado
+owlback/audio.py       decodificadores de som
 owlback/library.py     lista de gravações
 owlback/export.py      trechos e downloads
 owlback/mp4.py         empacotador MP4
@@ -160,11 +177,11 @@ Eles usam pequenas gravações sintéticas e rodam em qualquer PC. Alguns testes
 - [x] Testes com gravações sintéticas, que rodem em qualquer PC
 - [x] Suporte a arquivos `.264` e `.dav` numerados
 - [x] Listar os arquivos não suportados com o motivo
-- [ ] Som na reprodução e nos arquivos MP4
-- [ ] Interface em inglês
-- [ ] Configurações, incluindo impedir a suspensão do PC durante downloads e separar os arquivos em pastas por data
-- [ ] Salvar uma foto do quadro atual
-- [ ] Barra lateral recolhível
+- [x] Som na reprodução e nos arquivos MP4
+- [x] Interface em inglês
+- [x] Configurações, incluindo impedir a suspensão do PC durante downloads e separar os arquivos em pastas por data
+- [x] Salvar uma foto do quadro atual
+- [x] Barra lateral recolhível
 - [ ] Instruções mais claras quando faltar o ffmpeg
 
 ## Sugestões

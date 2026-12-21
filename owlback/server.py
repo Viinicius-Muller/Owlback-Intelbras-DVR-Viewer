@@ -11,7 +11,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from owlback import keep_awake, mp4
+from owlback import audio, keep_awake, mp4
 from owlback.config import CONFIG_FILE, WEB_FOLDER, Settings
 from owlback.export import DOWNLOAD_FORMATS, Download, Export, save_picture
 from owlback.folder_picker import pick_folder
@@ -240,27 +240,46 @@ class Handler(BaseHTTPRequestHandler):
         done, total = self.app.scan
         self.reply_json({'done': done, 'total': total})
 
-    def get_segment(self, query):
-        """Video from a time (t) or, to continue, from the position given by the previous segment (off)."""
+    def read_requested(self, query, **options):
+        """The segment from a time (t) or, to continue, from the position given by the previous one (off).
+
+        None if nothing else can be read: the recording ends there.
+        """
         recording = find_recordings(self.app.library_of(query['lib']), [query['id']])[0]
+        with recording.open() as source:
+            if 'off' not in query:
+                return source.read_at_time(float(query['t']), **options)
+            continues_at = float(query['base']) if 'base' in query else None
+            try:
+                return source.read_segment(int(query['off']), None, continues_at, **options)
+            except NoVideoError:
+                return None
+
+    def get_segment(self, query):
+        """Video, as MP4."""
         epoch, scale = float(query['epoch']), int(query.get('scale', 1))
         if not 1 <= scale <= MAX_SCALE:
             raise ValueError('scale')
         options = {'seconds': 6 * SEGMENT_SECONDS, 'keys_only': True} if scale > 1 else {}
-        with recording.open() as source:
-            if 'off' not in query:
-                segment = source.read_at_time(float(query['t']), **options)
-            else:
-                continues_at = float(query['base']) if 'base' in query else None
-                try:
-                    segment = source.read_segment(int(query['off']), None, continues_at, **options)
-                except NoVideoError:
-                    return self.reply(b'', 204)     # nothing else can be read: the recording ends here
+        segment = self.read_requested(query, **options)
+        if not segment:
+            return self.reply(b'', 204)
         data = mp4.init_segment(segment) + mp4.fragment(segment.frames, segment.end, epoch, scale=scale)
         self.reply(data, content_type='video/mp4', headers=[
             ('X-Start', f'{segment.start:.3f}'), ('X-End', f'{segment.end:.3f}'),
             ('X-Next', str(segment.next_position)), ('X-Gap', '1' if segment.has_gap else '0'),
-            ('X-Codec', 'avc1.' + segment.sps[1:4].hex().upper())])
+            ('X-Codec', 'avc1.' + segment.sps[1:4].hex().upper()), ('X-Audio', '1' if segment.has_audio else '0')])
+
+    def get_audio(self, query):
+        """Sound, as 16-bit PCM. Its rate is 0 where the recording has none."""
+        segment = self.read_requested(query, audio=True)
+        if not segment:
+            return self.reply(b'', 204)
+        chunks = audio.cut(segment.audio, float(query['t'])) if 't' in query else segment.audio
+        start, rate, data = audio.join(chunks) or (segment.start, 0, b'')
+        self.reply(data, content_type='application/octet-stream', headers=[
+            ('X-Start', f'{start:.3f}'), ('X-Rate', str(rate)), ('X-End', f'{segment.end:.3f}'),
+            ('X-Next', str(segment.next_position)), ('X-Gap', '1' if segment.has_gap else '0')])
 
     def get_job(self, query):
         self.reply_json(self.app.jobs[query['key']].status())
@@ -364,6 +383,7 @@ ROUTES = {
     ('GET', '/api/scan'): Handler.get_scan,
     ('GET', '/api/settings'): Handler.get_settings,
     ('GET', '/api/segment'): Handler.get_segment,
+    ('GET', '/api/audio'): Handler.get_audio,
     ('GET', '/api/job'): Handler.get_job,
     ('POST', '/api/folder'): Handler.post_folder,
     ('POST', '/api/destination'): Handler.post_destination,

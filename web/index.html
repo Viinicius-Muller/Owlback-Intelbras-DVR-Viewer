@@ -51,6 +51,10 @@
     <button id="goto" data-t="player.goTo">Ir para</button>
     <span class="grow"></span>
     <div class="icons">
+      <div class="sound">
+        <button id="sound" class="icon muted off" aria-pressed="false" data-t-label="sound.label"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6h2.5L8 3v10L4.5 10H2Z"/><path class="waves" d="M10.5 5.5a3.5 3.5 0 0 1 0 5M12.5 3.5a6.3 6.3 0 0 1 0 9"/><path class="cross" d="M10.5 6l4 4M14.5 6l-4 4"/></svg></button>
+        <input id="volume" type="range" min="0" max="1" step=".05" data-t-label="sound.volume" data-t-title="sound.volume">
+      </div>
       <button id="full" class="icon" data-t-title="player.fullScreenTitle" data-t-label="player.fullScreen"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg></button>
       <button id="gear" class="icon" data-t-title="player.settings" data-t-label="player.settings"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.93 6.68L14.52 6.97L14.52 9.03L12.93 9.32L12.42 10.55L13.34 11.88L11.88 13.34L10.55 12.42L9.32 12.93L9.03 14.52L6.97 14.52L6.68 12.93L5.45 12.42L4.12 13.34L2.66 11.88L3.58 10.55L3.07 9.32L1.48 9.03L1.48 6.97L3.07 6.68L3.58 5.45L2.66 4.12L4.12 2.66L5.45 3.58L6.68 3.07L6.97 1.48L9.03 1.48L9.32 3.07L10.55 3.58L11.88 2.66L13.34 4.12L12.42 5.45Z"/><circle cx="8" cy="8" r="2.1"/></svg></button>
     </div>
@@ -79,7 +83,7 @@
   <label class="grow"><span data-t="export.end">Fim</span><input type="datetime-local" step="1" id="eb" required></label></div>
   <div class="row" id="ecams"></div>
   <div><p class="dim" data-t="dest.title">Salvar em</p><div class="row"><p class="grow" id="edest"></p><button type="button" id="echoose" data-t="dest.change">Alterar</button></div></div>
-  <p class="dim" data-t="export.note">Um arquivo por câmera, sem perda de qualidade. O vídeo pode começar até cerca de 2 segundos antes do início marcado. O MP4 ainda é salvo sem som.</p>
+  <p class="dim" data-t="export.note">Um arquivo por câmera, sem perda de qualidade na imagem e com o som que houver. O vídeo pode começar até cerca de 2 segundos antes do início marcado.</p>
   <progress id="ebar" max="1" value="0" hidden></progress>
   <div id="emsg" role="status"></div>
   <div class="row"><span class="grow"></span><button type="button" id="ecancel" hidden data-t="export.cancel">Cancelar exportação</button><button type="button" data-close data-t="export.close">Fechar</button><button class="main" id="ego" data-t="export.go">Exportar</button></div>
@@ -95,7 +99,7 @@
     <h2 data-t="download.format">Formato</h2>
     <div class="row" id="dfmt">
       <label><input type="radio" name="dfmt" value="original" checked><span><span id="dorig"></span><br><span class="dim" data-t="download.originalNote">Cópia idêntica do original, com o som que houver</span></span></label>
-      <label><input type="radio" name="dfmt" value="mp4"><span>.mp4<br><span class="dim" data-t="download.mp4Note">Abre em qualquer player, sem perda de qualidade. Ainda sem som</span></span></label>
+      <label><input type="radio" name="dfmt" value="mp4"><span>.mp4<br><span class="dim" data-t="download.mp4Note">Abre em qualquer player, sem perda de qualidade na imagem, com o som que houver</span></span></label>
     </div>
     <div><h2 data-t="dest.title">Salvar em</h2><div class="row"><p class="grow" id="ddest"></p><button type="button" id="dchoose" data-t="dest.change">Alterar</button></div></div>
   </fieldset>

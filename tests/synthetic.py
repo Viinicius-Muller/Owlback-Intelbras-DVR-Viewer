@@ -10,6 +10,7 @@ import time
 import zlib
 from dataclasses import dataclass, field
 
+from owlback import audio
 from owlback.timestamps import parse_stamp
 
 FPS = 10
@@ -19,6 +20,13 @@ KEY, DELTA, AUDIO = 0xFD, 0xFC, 0xF0
 START = parse_stamp('20260310080000')
 CLOCK_START = 832 << 30                     # the counter of .264 files is large and unrelated to the date
 H265_START = b'\x00\x00\x00\x01\x40\x01\x0c\x01'      # a parameter set that only exists in H.265
+
+# sound: 8 kHz, with a click at the start of every second, to check that it keeps time
+RATE = 8000
+CLICK_SECONDS, CLICK_LEVEL = 0.05, 8000
+DAV_SOUND_STEP, DC_SOUND_STEP = 0.08, 0.04       # seconds in each sound frame
+DAV_SOUND_FORMAT = bytes([0x83, 1, 0x0E, 2, 0x96, 0, 0, 0])     # A-law, 8 kHz
+DC_SOUND_FORMATS = {'ulaw': b'\x22\x04\xf4\x01', 'adpcm': b'\x20\x04\xf4\x01'}
 
 SAMPLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'sample.h264')
 
@@ -41,6 +49,48 @@ def load_pictures():
 PICTURES = load_pictures()
 
 
+def sound(start, count):
+    """Samples from `start` seconds of the recording: a square wave just after each whole second."""
+    values = []
+    for i in range(count):
+        at = start + i / RATE
+        is_click = at - int(at) < CLICK_SECONDS
+        values.append((CLICK_LEVEL if i % 8 < 4 else -CLICK_LEVEL) if is_click else 0)
+    return values
+
+
+def nearest_code(table, value):
+    return min(range(256), key=lambda code: abs(table[code] - value))
+
+
+G711_CODES = {name: {v: nearest_code(table, v) for v in (0, CLICK_LEVEL, -CLICK_LEVEL)}
+              for name, table in (('alaw', audio.ALAW), ('ulaw', audio.ULAW))}
+
+
+def encode_ima(values):
+    """HiSilicon DVI4: the state, then two samples per byte, high half first."""
+    sample, index, codes = 0, 0, []
+    out = struct.pack('<hBB', sample, index, 0)
+    for value in values:
+        step, difference, code = audio.STEPS[index], value - sample, 0
+        if difference < 0:
+            code, difference = 8, -difference
+        change = step >> 3
+        for bit, part in ((4, step), (2, step >> 1), (1, step >> 2)):
+            if difference >= part:
+                code, difference, change = code | bit, difference - part, change + part
+        sample = max(-32768, min(32767, sample - change if code & 8 else sample + change))
+        index = max(0, min(88, index + audio.INDEX_CHANGES[code & 7]))
+        codes.append(code)
+    return out + bytes(high << 4 | low for high, low in zip(codes[::2], codes[1::2]))
+
+
+def dc_sound(at, codec):
+    values = sound(at, round(DC_SOUND_STEP * RATE))
+    data = encode_ima(values) if codec == 'adpcm' else bytes(G711_CODES['ulaw'][v] for v in values)
+    return b'\x00\x01' + struct.pack('<H', len(data) // 2) + data
+
+
 def pack_date(t):
     y, mo, d, h, mi, s = time.gmtime(t)[:6]
     return (y - 2000) << 26 | mo << 22 | d << 17 | h << 12 | mi << 6 | s
@@ -50,6 +100,8 @@ def dhav_frame(kind, t, body, channel=1, counter=None, codec=H264):
     extension = b''
     if kind == KEY:
         extension = bytes([0x80, 0, WIDTH // 8, HEIGHT // 8, 0x81, 0, codec, 0])
+    elif kind == AUDIO:
+        extension = DAV_SOUND_FORMAT
     counter = round(t * 1000) if counter is None else counter
     length = 24 + len(extension) + len(body) + 8
     header = struct.pack('<4sBBBBIIIHBB', b'DHAV', kind, 0, channel - 1, 0, 0, length,
@@ -62,11 +114,13 @@ def pack_bytes(t):
     return bytes([y - 2000, *rest])
 
 
-def dc_frame(tag, t, body, channel=1, counter=None):
+def dc_frame(tag, t, body, channel=1, counter=None, sound_format=b''):
     def field(kind, data):
         return bytes([kind, len(data) + 4, 0, 0]) + data
     counter = CLOCK_START + (round(t * 1000) if counter is None else counter)
     fields = [field(3, struct.pack('<Q', counter)), field(1, struct.pack('<HBB', WIDTH, HEIGHT // 16, FPS))]
+    if sound_format:
+        fields.append(field(5, sound_format))
     if tag == b'2dc':
         fields.append(field(2, pack_bytes(t) + bytes(2)))
     extra = b''.join(fields)
@@ -82,7 +136,8 @@ class Video:
     seconds: int = 30
     channel: int = 1
     vehicle: str = ''                       # makes the pictures of each vehicle different
-    audio: bool = False
+    audio: bool = False                     # with sound: A-law in .dav, and in .264...
+    audio_codec: str = 'ulaw'               # ...'ulaw' or 'adpcm'
     codec: int = H264
     hole: tuple = ()                        # (from, to): nothing was recorded
     counter_restart: float = None           # the millisecond counter jumps here
@@ -110,23 +165,37 @@ class Video:
             self.frames += 1
             yield at, is_key, body, counter
 
+    def sound_frames(self, step):
+        """(seconds from the start, counter) of each sound frame, as long as the pictures."""
+        if not self.audio:
+            return
+        for i in range(round(self.seconds / step)):
+            at = i * step
+            if not (self.hole and self.hole[0] <= at < self.hole[1]):
+                yield at, round(at * 1000)
+
     def to_dhav(self):
-        out = []
+        """Each sound frame is saved after the next picture, as the recorders do."""
+        out, sounds = [], list(self.sound_frames(DAV_SOUND_STEP))
         for at, is_key, body, counter in self.pictures():
             out.append(dhav_frame(KEY if is_key else DELTA, self.start + at, body, self.channel, counter, self.codec))
-            if self.audio:
-                out.append(dhav_frame(AUDIO, self.start + at, b'\xd5' * 800, self.channel, counter))
+            while sounds and sounds[0][0] < at:
+                when, sound_counter = sounds.pop(0)
+                data = bytes(G711_CODES['alaw'][v] for v in sound(when, round(DAV_SOUND_STEP * RATE)))
+                out.append(dhav_frame(AUDIO, self.start + when, data, self.channel, sound_counter))
         return b''.join(out)
 
     def to_dc(self):
         """The same video as the content of a .264 file."""
-        out = []
+        out, sounds = [], list(self.sound_frames(DC_SOUND_STEP))
         for at, is_key, body, counter in self.pictures():
             if self.codec == H265:
                 body = H265_START + bytes(100)
             out.append(dc_frame(b'2dc' if is_key else b'3dc', self.start + at, body, self.channel, counter))
-            if self.audio:
-                out.append(dc_frame(b'4dc', self.start + at, b'\x7b' * 324, self.channel, counter))
+            while sounds and sounds[0][0] < at + 1 / FPS:
+                when, sound_counter = sounds.pop(0)
+                out.append(dc_frame(b'4dc', self.start + when, dc_sound(when, self.audio_codec), self.channel,
+                                    sound_counter, DC_SOUND_FORMATS[self.audio_codec]))
         return b''.join(out)
 
     def marker(self):

@@ -1,14 +1,15 @@
-"""MP4 files, written by ffmpeg in copy mode."""
+"""MP4 files, written by ffmpeg: the video is copied, the sound converted to AAC."""
 import os
 import secrets
 import shutil
 import subprocess
 
-from owlback import mp4
+from owlback import audio, mp4
 from owlback.formats.base import RecordingError
 
 USUAL_PATH = r'C:\ffmpeg\bin\ffmpeg.exe'
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+AUDIO_BITRATE = '32k'                   # enough for the 8 kHz mono sound of the recorders
 
 
 def find_ffmpeg():
@@ -29,17 +30,22 @@ def partial_path(path):
 
 
 class Mp4File:
-    """One MP4 being written, under a temporary name."""
+    """One MP4 being written, under a temporary name.
 
-    def __init__(self, segment, path):
+    It has sound if the first clip has: the sound track then runs the whole length, silent where there is none.
+    """
+
+    def __init__(self, clip, path):
         self.path = path
-        self.format = segment.sps, segment.pps
+        self.format = clip.segment.sps, clip.segment.pps
         self.sequence, self.duration = 0, 0.0
+        self.audio_rate = clip.audio[0].rate if clip.audio else 0
+        self.audio_samples = 0          # already written
         self.process = subprocess.Popen(
-            [require_ffmpeg(), '-v', 'error', '-n', '-f', 'mp4', '-i', 'pipe:0', '-c', 'copy',
-             '-movflags', '+faststart', '-f', 'mp4', path],
+            [require_ffmpeg(), '-v', 'error', '-n', '-f', 'mp4', '-i', 'pipe:0', '-c:v', 'copy',
+             '-c:a', 'aac', '-b:a', AUDIO_BITRATE, '-movflags', '+faststart', '-f', 'mp4', path],
             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
-        self.header = mp4.init_segment(segment)
+        self.header = mp4.init_segment(clip.segment, self.audio_rate)
 
     def accepts(self, segment):
         return self.format == (segment.sps, segment.pps)
@@ -47,10 +53,16 @@ class Mp4File:
     def add(self, clip):
         """Append the clip. Holes between clips are left out."""
         self.sequence += 1
-        data = mp4.fragment(clip.frames, clip.end, clip.start - self.duration, self.sequence)
+        epoch, length = clip.start - self.duration, clip.end - clip.start
+        sound = None
+        if self.audio_rate:
+            count = round((self.duration + length) * self.audio_rate) - self.audio_samples
+            sound = self.audio_samples, audio.fill(clip.audio, clip.start, count, self.audio_rate)
+            self.audio_samples += count
+        data = mp4.fragment(clip.frames, clip.end, epoch, self.sequence, audio=sound)
         self.process.stdin.write(self.header + data)
         self.header = b''
-        self.duration += clip.end - clip.start
+        self.duration += length
 
     def finish(self):
         self.process.stdin.close()
@@ -88,7 +100,7 @@ def save_clips(clips, base_path, on_file, on_clip, is_cancelled):
             if current and not current.accepts(clip.segment):
                 finish()
             if not current:
-                current = Mp4File(clip.segment, partial_path(base_path()))
+                current = Mp4File(clip, partial_path(base_path()))
             current.add(clip)
             on_clip(clip)
         if current:

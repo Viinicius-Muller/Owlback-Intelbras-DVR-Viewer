@@ -30,6 +30,10 @@ Both card tests used the same 128 GB card, full of Intelbras recordings. These a
 - Speeds from 0.5× to 32×
 - Jump to an exact date and time
 - Recordings listed by day, with day and camera filters
+- Sound, in sync with the video, from one camera at a time
+- Save a picture of the cameras as PNG, at the video's own resolution
+- The list on the left can be collapsed or resized
+- Interface in Portuguese or English
 
 **SD card**
 
@@ -38,10 +42,12 @@ Both card tests used the same 128 GB card, full of Intelbras recordings. These a
 
 **Saving**
 
-- Export a clip to MP4, one file per camera, without re-encoding the video
+- Export a clip to MP4, one file per camera, without re-encoding the video; the sound goes in as AAC
 - Download whole days, choosing the cameras, in the original format (identical copy) or as `.mp4`
 - Shows the estimated size and free disk space first
 - Skips recordings already saved, so an interrupted download can be continued
+- Optionally sorts the downloads into one folder per day
+- Keeps the PC from going to sleep during downloads and exports, and optionally during playback
 
 **Safety**
 
@@ -82,22 +88,28 @@ The folder is optional. Owlback stops by itself shortly after you close its wind
 
 ## Usage
 
-The interface is in Portuguese for now, so the button names below are followed by their meaning.
+The interface starts in Portuguese. To change to English, click the gear at the bottom right (**Configurações**, Settings) and choose **English**. The button names below are the English ones.
 
-**Open a folder:** click **Abrir pasta** (Open folder) and choose the folder with the `.dav` or `.264` files. Subfolders are included. Then pick a day and a time in the list. A folder with numbered files (`0001.dav`…) can take a few minutes the first time, with the progress on the screen; after that it opens in seconds.
+**Open a folder:** click **Open folder** and choose the folder with the `.dav` or `.264` files. Subfolders are included. Then pick a day and a time in the list. A folder with numbered files (`0001.dav`…) can take a few minutes the first time, with the progress on the screen; after that it opens in seconds.
 
-**Open an SD card:** connect the card and click **Carregar Cartão SD** (Load SD card).
+**Open an SD card:** connect the card and click **Load SD card**.
 
 > [!WARNING]
 > Windows may offer to format the card because it does not recognise the format. Click **Cancel**: formatting erases the recordings.
 
-**Watch:** **Reproduzir** (Play) starts and pauses all cameras together. Use **Velocidade** (Speed) to change the speed, **Ir para** (Go to) to jump to a date and time, and **Filtros** (Filters) to limit the days and cameras shown.
+**Watch:** **Play** starts and pauses all cameras together. Use **Speed** to change the speed, **Go to** to jump to a date and time, and **Filters** to limit the days and cameras shown.
 
-**Export a clip:** use **Marcar início** (Mark start) and **Marcar fim** (Mark end), then **Exportar MP4**. A clip can have up to 24 hours and may begin about 2 seconds before the marked start.
+**Listen:** the player starts muted. Click the speaker icon to turn the sound on, and use the slider next to it for the volume, which is remembered. Only one camera is heard: the enlarged one or, in the grid, the first visible one with sound, marked with a small speaker. Sound plays at 1× only.
 
-**Download whole days:** click **Baixar gravações** (Download recordings), choose the days, cameras and format, then **Baixar** (Download). **Alterar** (Change) sets the destination folder.
+**Export a clip:** use **Mark start** and **Mark end**, then **Export MP4**. A clip can have up to 24 hours and may begin about 2 seconds before the marked start.
+
+**Save a picture:** **Save picture** saves a PNG of the enlarged camera or, in the grid, one per visible camera, in the destination folder.
+
+**Download whole days:** click **Download recordings**, choose the days, cameras and format, then **Download**. **Change** sets the destination folder.
 
 **Enlarge a camera:** double-click it. Double-click again to return to the grid.
+
+**Settings:** the gear sets the destination folder, folders by day, keeping the PC awake and the language. The list on the left collapses with the arrow at its top, and its edge can be dragged to change its width.
 
 ### Keyboard shortcuts
 
@@ -108,6 +120,9 @@ The interface is in Portuguese for now, so the button names below are followed b
 | Camera number | Show only that camera |
 | 0 | Show all cameras |
 | F | Full screen |
+| M | Sound on or off |
+| P | Save a picture |
+| L | Collapse or expand the list |
 
 ## Help
 
@@ -115,14 +130,14 @@ The interface is in Portuguese for now, so the button names below are followed b
 
 | Problem | What to do |
 |---|---|
-| "ffmpeg não encontrado" (ffmpeg not found) | Install ffmpeg as described above, or download in the original format |
+| "ffmpeg not found" | Install ffmpeg as described above, or download in the original format |
 | The card is not found | Reconnect it and try again; click Cancel if Windows offers to format it |
-| The folder shows no recordings | Check that it has `.dav` or `.264` files. Files that cannot be opened are listed under "Outros" (Others), with the reason |
-| "Este vídeo usa H.265" (this video uses H.265) or "Codec de vídeo não suportado" (unsupported video codec) | The recording is not H.264; it can still be downloaded in the original format |
+| The folder shows no recordings | Check that it has `.dav` or `.264` files. Files that cannot be opened are listed under "Others", with the reason |
+| "This video uses H.265" or "Video codec not supported" | The recording is not H.264; it can still be downloaded in the original format |
+| The speaker icon is dimmed | The recording has no sound, or the speed is not 1× |
 
 ### Known limitations
 
-- There is no sound yet, in playback or in MP4 files. Downloading in the original format keeps the audio.
 - `.264` files usually hold a whole day, and downloading them in the original format saves the whole file. As `.mp4`, each hour becomes one file.
 - Numbered files have no original file for each recording, so they are saved as `.264`, which Owlback opens.
 - Above 8×, only key frames are shown.
@@ -132,13 +147,15 @@ The interface is in Portuguese for now, so the button names below are followed b
 - **Server:** Python 3.12, standard library only (`http.server`, `ctypes`, `tkinter`)
 - **Interface:** plain HTML, CSS and JavaScript, with video through Media Source Extensions
 - **Video:** built-in readers for all the recorder formats, and an MP4 packager that does not re-encode
-- **MP4 files:** ffmpeg, in copy mode
+- **Sound:** built-in decoders (G.711 and IMA ADPCM), played with Web Audio
+- **MP4 files:** ffmpeg, copying the video and converting only the sound to AAC
 
 There is no framework and no build step.
 
 ```
 Owlback.pyw            opens the window
 owlback/formats/       recording formats: .dav (DHAV), SD card (DHFS 4.1), .264 and numbered .dav
+owlback/audio.py       sound decoders
 owlback/library.py     list of recordings
 owlback/export.py      clips and downloads
 owlback/mp4.py         MP4 packager
@@ -162,11 +179,11 @@ They use small synthetic recordings and run on any PC. A few extra tests use pri
 - [x] Tests with synthetic recordings that run on any PC
 - [x] Support for `.264` files and numbered `.dav` files
 - [x] List unsupported files with the reason
-- [ ] Sound in playback and in MP4 files
-- [ ] Interface in English
-- [ ] Settings, including keeping the PC awake during downloads and sorting files into folders by date
-- [ ] Save a snapshot of the current frame
-- [ ] Collapsible sidebar
+- [x] Sound in playback and in MP4 files
+- [x] Interface in English
+- [x] Settings, including keeping the PC awake during downloads and sorting files into folders by date
+- [x] Save a snapshot of the current frame
+- [x] Collapsible sidebar
 - [ ] Clearer instructions when ffmpeg is missing
 
 ## Suggestions

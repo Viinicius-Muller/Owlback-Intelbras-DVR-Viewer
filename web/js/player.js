@@ -3,6 +3,7 @@ import {$} from './dom.js';
 import {clockTime, dateTime} from './format.js';
 import {t} from './i18n.js';
 import {reportPlaying} from './settings.js';
+import {followClock} from './sound.js';
 import {currentSlot, passesFilters, selectionChanged, state} from './state.js';
 
 const TICK = 40;                        // milliseconds
@@ -19,7 +20,7 @@ function tick() {
   const now = performance.now(), elapsed = Math.min(MAX_STEP, (now - lastTick) / 1000);
   lastTick = now;
   const slot = currentSlot();
-  if (!slot) return;
+  if (!slot) return followClock(false);
   const active = state.tiles.filter(tile => tile.active), statuses = active.map(tile => tile.status());
   const isWaiting = statuses.includes('wait');
   waitingSince = isWaiting ? waitingSince || now : 0;
@@ -37,6 +38,7 @@ function tick() {
     tile.sync(statuses[i], isRunning);
   });
   for (const tile of state.tiles) if (!tile.active && !tile.video.paused) tile.video.pause();
+  followClock(isRunning);
   const text = dateTime(state.clock);
   if ($('clock').textContent !== text) $('clock').textContent = text;
   if (!isDragging) moveBar(state.clock);

@@ -7,6 +7,7 @@ import threading
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
+from owlback import audio
 from owlback.ffmpeg import partial_path, require_ffmpeg, save_clips
 from owlback.formats.base import NoVideoError, RecordingError, Segment, describe, message
 from owlback.timestamps import format_stamp
@@ -24,10 +25,11 @@ DATE_FOLDER = '%Y-%m-%d'
 
 @dataclass
 class Clip:
-    """Frames of a segment that are inside the chosen range."""
+    """Frames of a segment that are inside the chosen range, and the sound that goes with them."""
     frames: list
     end: float
     segment: Segment
+    audio: list
 
     @property
     def start(self):
@@ -61,13 +63,13 @@ class ClipReader:
         wanted = self.done if self.done > recording.start + 1 else None
         position, continues_at = source.locate(wanted) if wanted is not None else 0, None
         while position >= 0:
-            segment = source.read_segment(position, wanted, continues_at)
+            segment = source.read_segment(position, wanted, continues_at, audio=True)
             position, continues_at, wanted = segment.next_position, None if segment.has_gap else segment.end, None
             frames = [frame for frame in segment.frames if frame.time < self.end]
             if not frames:
                 return
             end = max(min(segment.end, self.end), frames[-1].time + 0.001)
-            yield Clip(frames, end, segment)
+            yield Clip(frames, end, segment, audio.cut(segment.audio, frames[0].time, end))
             self.done = max(self.done, end)
             if segment.end >= self.end:
                 return

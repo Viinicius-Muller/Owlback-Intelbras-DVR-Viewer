@@ -4,6 +4,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from array import array
 
 from owlback.ffmpeg import find_ffmpeg
 
@@ -50,3 +51,15 @@ def probe(path):
     info = json.loads(result.stdout)
     video = next(s for s in info['streams'] if s['codec_type'] == 'video')
     return video, float(info['format']['duration']), result.stderr
+
+
+def sound_of(path, rate=8000):
+    """(codec, decoded 16-bit samples at `rate`) of the sound track, or (None, None) if there is none."""
+    result = subprocess.run([FFPROBE, '-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=codec_name',
+                             '-of', 'json', path], capture_output=True, text=True)
+    streams = json.loads(result.stdout)['streams']
+    if not streams:
+        return None, None
+    pcm = subprocess.run([FFMPEG, '-v', 'error', '-i', path, '-vn', '-f', 's16le', '-ac', '1', '-ar', str(rate), '-'],
+                         capture_output=True, check=True).stdout
+    return streams[0]['codec_name'], array('h', pcm)

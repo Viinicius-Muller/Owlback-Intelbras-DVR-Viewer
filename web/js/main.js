@@ -11,6 +11,7 @@ import {startList} from './list.js';
 import {closeVideos, openNeighbour, setSolo, setSpeed, startPlayer, step, togglePlaying} from './player.js';
 import {loadSettings, settings, startSettings} from './settings.js';
 import {takeSnapshot} from './snapshot.js';
+import {startSound, toggleSound} from './sound.js';
 import {startSidebar, toggleSidebar} from './sidebar.js';
 import {state} from './state.js';
 
@@ -53,6 +54,7 @@ const SHORTCUTS = {
   arrowright: () => step(STEP),
   f: toggleFullScreen,
   l: toggleSidebar,
+  m: toggleSound,
   p: takeSnapshot,
   0: () => setSolo(null),
   escape: () => $('fdrop').open = false,
@@ -90,6 +92,7 @@ await loadSettings();
 await loadLanguage(settings.language);
 startSidebar();
 startSettings(changeLanguage);
+startSound();
 startPlayer();
 startList();
 startFilters();

@@ -6,8 +6,9 @@ from unittest import mock
 from owlback.export import Download, Export
 from owlback.formats.base import RecordingError, message
 from owlback.library import FolderLibrary
-from support import FolderTestCase, files_in, needs_ffmpeg, probe, read_file
-from synthetic import FPS, START, Video
+from support import FolderTestCase, files_in, needs_ffmpeg, probe, read_file, sound_of
+from synthetic import CLICK_SECONDS, FPS, START, Video
+from test_audio import clicks
 
 
 class ExportTestCase(FolderTestCase):
@@ -40,6 +41,32 @@ class ExportTest(ExportTestCase):
             self.assertEqual(errors, '')
             self.assertAlmostEqual(duration, 21, delta=1.2)
             self.assertAlmostEqual(int(video['nb_read_frames']), duration * FPS, delta=2)
+
+    def assert_clicks_on_the_seconds(self, path, count):
+        codec, samples = sound_of(path)
+        self.assertEqual(codec, 'aac')
+        found = clicks(0, 8000, samples, step=8)
+        self.assertEqual(len(found), count, found)
+        for time in found:
+            self.assertAlmostEqual(time, round(time), delta=CLICK_SECONDS / 2)
+        _, duration, _ = probe(path)
+        self.assertAlmostEqual(len(samples) / 8000, duration, delta=.15)
+
+    def test_sound(self):
+        job = self.export(self.library(Video(seconds=60, audio=True)), 10, 40)
+        self.assert_clicks_on_the_seconds(job.outputs[0], 30)
+
+    def test_sound_of_264_files(self):
+        Video(seconds=60, audio=True, audio_codec='adpcm').save_dc(self.source)
+        job = self.export(FolderLibrary(self.source), 10, 40)
+        self.assert_clicks_on_the_seconds(job.outputs[0], 30)
+
+    def test_sound_across_a_hole_stays_in_time(self):
+        job = self.export(self.library(Video(seconds=60, audio=True, hole=(20, 30))), 10, 50)
+        self.assert_clicks_on_the_seconds(job.outputs[0], 30)
+
+    def test_silent_recordings_have_no_sound_track(self):
+        self.assertEqual(sound_of(self.export(self.library(Video()), 0, 10).outputs[0]), (None, None))
 
     def test_never_overwrites(self):
         library = self.library(Video())
@@ -152,6 +179,11 @@ class Mp4DownloadTest(ExportTestCase):
         self.assertEqual((job.state, job.failures, job.with_gaps), ('done', [], 0))
         self.assertEqual([self.frames(item.path) for item in job.items], [500, 300])
         self.assertEqual(self.download(library, 'mp4').skipped, 2)
+
+    def test_sound(self):
+        job = self.download(self.library(Video(audio=True)), 'mp4')
+        codec, samples = sound_of(job.items[0].path)
+        self.assertEqual((codec, len(clicks(0, 8000, samples))), ('aac', 30))
 
     def test_vehicles_with_the_same_names(self):
         library = self.library(Video(vehicle='one'), Video(vehicle='two'))

@@ -9,6 +9,7 @@ import re
 import struct
 from dataclasses import dataclass
 
+from owlback import audio
 from owlback.formats.base import GAP_SECONDS, Frame, FrameSource, H265Error, Recording, RecordingError
 from owlback.timestamps import parse_stamp
 
@@ -18,13 +19,18 @@ STANDARD_NAME = re.compile(r'^Canal(\d+)_(?:([^_]+)_)?(\d{14})_(\d{14})\.dav$', 
 MAGIC, TRAILER_MAGIC = b'DHAV', b'dhav'
 HEADER_SIZE, TRAILER_SIZE = 24, 8
 TYPE_OFFSET, CHANNEL_OFFSET, LENGTH_OFFSET = 4, 6, 12
-DELTA_FRAME, KEY_FRAME = 0xFC, 0xFD
-FRAME_TYPES = {0xF0, 0xF1, 0xFB, DELTA_FRAME, KEY_FRAME, 0xFE}
+DELTA_FRAME, KEY_FRAME, AUDIO_FRAME = 0xFC, 0xFD, 0xF0
+FRAME_TYPES = {AUDIO_FRAME, 0xF1, 0xFB, DELTA_FRAME, KEY_FRAME, 0xFE}
 MAX_FRAME_SIZE = 32 << 20
 COUNTER_TOLERANCE = 1.2         # seconds between the counter and the date
 
 # extension fields of a key frame
 SMALL_SIZE, CODEC, LARGE_SIZE = 0x80, 0x81, 0x82
+# and of an audio frame: channels, codec, rate
+AUDIO_FORMAT = 0x83
+AUDIO_DECODERS = {0x0E: audio.decode_alaw, 0x0A: audio.decode_ulaw, 0x16: audio.decode_ulaw,
+                  0x0C: audio.decode_pcm16, 0x10: audio.decode_pcm16}
+AUDIO_RATES = (8000, 4000, 8000, 11025, 16000, 20000, 22050, 32000, 44100, 48000, 96000, 192000, 64000)
 H264_CODECS, H265_CODEC = {2, 4, 8}, 12
 DEFAULT_PICTURE_SIZE = (1280, 720)
 
@@ -49,7 +55,7 @@ def parse_header(header, position=0):
         return None
     kind = header[TYPE_OFFSET]
     return Frame(position, position + length, position + HEADER_SIZE + extension, length - overhead,
-                 kind in (KEY_FRAME, DELTA_FRAME), kind == KEY_FRAME, date, counter)
+                 kind in (KEY_FRAME, DELTA_FRAME), kind == KEY_FRAME, date, counter, kind == AUDIO_FRAME)
 
 
 def is_trailer(data, frame):
@@ -90,6 +96,23 @@ class DhavSource(FrameSource):
             return by_counter
         # the counter restarted: trust the date
         return float(by_date) if by_date > GAP_SECONDS or by_date < 0 else 0.1
+
+    def audio_offset(self, picture, frame):
+        """The counter has 16 bits: the difference is taken as the shortest one."""
+        difference = (frame.counter - picture.counter + 0x8000) & 0xFFFF
+        return (difference - 0x8000) / 1000
+
+    def decode_audio(self, frame):
+        start = frame.position + HEADER_SIZE
+        fields = self.read_at(start, frame.payload_position - start)
+        for i in range(0, len(fields) - 3, 4):
+            if fields[i] == AUDIO_FORMAT:
+                codec, rate = fields[i + 2], fields[i + 3]
+                decoder = AUDIO_DECODERS.get(codec)
+                if not decoder or rate >= len(AUDIO_RATES):
+                    return None
+                return AUDIO_RATES[rate], decoder(self.payload(frame))
+        return None
 
     def picture_size(self, key_frame):
         start = key_frame.position + HEADER_SIZE
