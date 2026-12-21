@@ -37,6 +37,7 @@ SECONDARY_FLAG = 8
 SECONDARY = 500                 # secondary stream of camera 1 -> camera 501
 DATE_TOLERANCE = 60             # seconds between the index and the video
 OLD_DATA_SEARCH = 5 << 19       # only the last block can hold leftovers
+STRAY_SEARCH = 64 << 10         # the pictures of an older recording at the start are a few
 
 DRIVE_REMOVABLE, DRIVE_FIXED = 2, 3
 
@@ -90,10 +91,10 @@ class CardVideo(Video):
     is_trimmed: bool = False
 
     def trim(self):
-        """The last block may end with leftovers of an old recording."""
+        """Leave out what belongs to older recordings, at the start and at the end."""
         if not self.is_trimmed:
             with self.open() as source:
-                self.extents = cut_extents(self.extents, 0, end_of_video(source, self))
+                self.extents = cut_extents(self.extents, start_of_video(source, self), end_of_video(source, self))
             self.is_trimmed = True
 
 
@@ -170,6 +171,17 @@ def find_blocks_start(videos):
             if first and abs(first.date - video.start) < 3 and is_right(offset):
                 return offset
     raise RecordingError('card_videos_not_found')
+
+
+def start_of_video(source, video):
+    """Where the video starts. Some recorders first write the last pictures from when they were turned off."""
+    head = source.read_at(0, min(source.size, STRAY_SEARCH))
+    position = 0
+    while frame := parse_header(head[position:position + HEADER_SIZE], position):
+        if frame.date >= video.start - DATE_TOLERANCE:
+            return position
+        position = frame.end
+    return 0
 
 
 def end_of_video(source, video):

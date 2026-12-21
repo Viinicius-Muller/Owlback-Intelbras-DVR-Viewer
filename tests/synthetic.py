@@ -143,6 +143,7 @@ class Video:
     counter_restart: float = None           # the millisecond counter jumps here
     without_headers: tuple = ()             # (from, to): key frames without SPS and PPS
     filler: int = 0                         # bytes added to each picture, ignored by decoders
+    leftover: int = 0                       # seconds before the start of a stray picture written first
     frames: int = field(default=0, init=False)
 
     def pictures(self):
@@ -177,6 +178,8 @@ class Video:
     def to_dhav(self):
         """Each sound frame is saved after the next picture, as the recorders do."""
         out, sounds = [], list(self.sound_frames(DAV_SOUND_STEP))
+        if self.leftover:
+            out.append(dhav_frame(DELTA, self.start - self.leftover, PICTURES[1][1], self.channel, 0, self.codec))
         for at, is_key, body, counter in self.pictures():
             out.append(dhav_frame(KEY if is_key else DELTA, self.start + at, body, self.channel, counter, self.codec))
             while sounds and sounds[0][0] < at:

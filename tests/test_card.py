@@ -1,7 +1,7 @@
 import os
 
 from owlback.export import Download
-from owlback.formats import dhfs
+from owlback.formats import dhav, dhfs
 from owlback.formats.base import RecordingError
 from owlback.library import FolderLibrary
 from support import FolderTestCase, read_all
@@ -48,6 +48,16 @@ class CardTest(FolderTestCase):
         self.assertEqual(os.listdir(self.dest), ['Canal1_20260310080000_20260310080100.dav'])
         self.assertEqual(self.count_frames(FolderLibrary(self.dest).recordings[0]), 60 * FPS)
         self.assertEqual(Download(library, library.recordings, 'original', self.dest).skipped, 1)
+
+    def test_stray_picture_from_an_older_recording_is_left_out(self):
+        library = self.card([Video(seconds=60, leftover=3 * 3600), Video(seconds=60, channel=2),
+                             Video(seconds=60, channel=3)])
+        recording = library.recordings[0]
+        self.assertEqual((recording.channel, recording.start, recording.end), (1, START, START + 60))
+        self.assertEqual(self.count_frames(recording), 60 * FPS)
+        job = Download(library, [recording], 'original', self.dest)
+        job.run()
+        self.assertEqual(dhav.describe_content(job.items[0].path)[:2], (1, START))
 
     def test_finds_downloads_of_older_versions(self):
         library = self.card([Video(seconds=60)])
