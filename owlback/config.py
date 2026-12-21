@@ -25,13 +25,37 @@ def default_destination():
     return os.path.join(os.path.expanduser('~'), 'Videos')
 
 
+LANGUAGES = ('pt-BR', 'en')
+SIDE_WIDTH = 300                    # pixels, the list on the left
+MIN_SIDE_WIDTH, MAX_SIDE_WIDTH = 220, 640
+FOR_THE_PAGE = ('keep_awake', 'keep_awake_playing', 'date_folders', 'language', 'side_width', 'side_collapsed',
+                'volume')
+
+
+def converted(value, expected):
+    """The value as the type the setting has, or None. JSON has no separate type for 1.0."""
+    if expected is float and type(value) is int:
+        return float(value)
+    return value if type(value) is expected else None
+
+
 @dataclass
 class Settings:
     folder: str = ''                # last folder opened
     dest: str = ''                  # where files are saved
+    keep_awake: bool = True         # while downloading or exporting
+    keep_awake_playing: bool = False
+    date_folders: bool = False      # downloads go to dest\yyyy-mm-dd
+    language: str = LANGUAGES[0]
+    side_width: int = SIDE_WIDTH
+    side_collapsed: bool = False
+    volume: float = 1.0
 
     def __post_init__(self):
         self.dest = self.dest or default_destination()
+        self.language = self.language if self.language in LANGUAGES else LANGUAGES[0]
+        self.side_width = min(MAX_SIDE_WIDTH, max(MIN_SIDE_WIDTH, self.side_width))
+        self.volume = min(1.0, max(0.0, self.volume))
 
     @classmethod
     def load(cls, path):
@@ -43,7 +67,23 @@ class Settings:
             saved = {}
         if not isinstance(saved, dict):
             saved = {}
-        return cls(**{f.name: saved[f.name] for f in fields(cls) if isinstance(saved.get(f.name), f.type)})
+        values = {f.name: converted(saved.get(f.name), f.type) for f in fields(cls)}
+        return cls(**{name: value for name, value in values.items() if value is not None})
 
     def save(self, path):
         write_json(path, asdict(self), indent=1)
+
+    def for_page(self):
+        return {name: getattr(self, name) for name in ('dest', *FOR_THE_PAGE)}
+
+    def update(self, changes):
+        """Change what the page may change. Raises ValueError, changing nothing, if a value is not valid."""
+        types = {f.name: f.type for f in fields(self)}
+        values = {}
+        for name, value in changes.items():
+            if name not in FOR_THE_PAGE or converted(value, types[name]) is None:
+                raise ValueError(name)
+            values[name] = converted(value, types[name])
+        for name, value in values.items():
+            setattr(self, name, value)
+        self.__post_init__()

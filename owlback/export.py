@@ -19,6 +19,7 @@ COMPARED_BYTES = 1 << 16
 MP4_SEARCH, MP4_SEARCH_CHUNK = 8 << 20, 1 << 20
 MAX_FAILURES_IN_A_ROW = 3
 ORIGINAL, MP4 = DOWNLOAD_FORMATS = 'original', 'mp4'
+DATE_FOLDER = '%Y-%m-%d'
 
 
 @dataclass
@@ -207,9 +208,9 @@ class DownloadItem:
 class Download(Job):
     """Save whole recordings, as MP4 or as they are (identical copies)."""
 
-    def __init__(self, library, recordings, file_format, folder):
+    def __init__(self, library, recordings, file_format, folder, date_folders=False):
         super().__init__(folder)
-        self.library, self.is_copy = library, file_format == ORIGINAL
+        self.library, self.is_copy, self.date_folders = library, file_format == ORIGINAL, date_folders
         self.items, taken = [], set()
         if self.is_copy:
             recordings = dict.fromkeys(original for r in recordings for original in r.originals())
@@ -229,16 +230,19 @@ class Download(Job):
         name = self.library.base_name(recording)
         if self.is_copy and recording.file_name:
             name = os.path.splitext(recording.file_name)[0]
-        path = self.first_path_for(recording, name, taken)
+        flat, dated = name, os.path.join(format_stamp(recording.start, DATE_FOLDER), name)
+        chosen, other = (dated, flat) if self.date_folders else (flat, dated)
+        path = self.first_path_for(recording, chosen, taken)
         if not os.path.exists(path):
-            for former in self.library.former_paths(recording, name):
+            # downloaded before with the other choice, or by an older version
+            for former in [other, *self.library.former_paths(recording, name)]:
                 old = self.first_path_for(recording, former, taken)
                 if os.path.exists(old):
                     return old
         return path
 
     def first_path_for(self, recording, name, taken):
-        """First path that is free or already holds this recording."""
+        """First path that is free or already holds this recording. name is relative to the destination."""
         extension = recording.extension if self.is_copy else '.mp4'
         return next(path for path in numbered_paths(os.path.join(self.folder, name), extension)
                     if path.lower() not in taken and (not os.path.exists(path) or self.is_same(recording, path)))

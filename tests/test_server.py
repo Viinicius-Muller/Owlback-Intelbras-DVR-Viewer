@@ -6,7 +6,7 @@ import urllib.error
 import urllib.request
 from unittest import mock
 
-from owlback import server
+from owlback import keep_awake, server
 from owlback.config import Settings
 from owlback.formats.base import RecordingError
 from owlback.library import FolderLibrary
@@ -26,7 +26,7 @@ class SlowJob(server.Export):
         self.release.wait(10)
 
 
-class ServerTest(FolderTestCase):
+class ServerTestCase(FolderTestCase):
     def setUp(self):
         super().setUp()
         for channel in (1, 2):
@@ -60,6 +60,8 @@ class ServerTest(FolderTestCase):
         with caught.exception as error:
             self.assertEqual(error.code, code)
 
+
+class ServerTest(ServerTestCase):
     def test_only_the_page_files_are_served_without_the_key(self):
         for path in ('/', '/api/library', '/config.json', '/../config.json', '/index.html'):
             self.assert_refused(403, self.get, path, k='wrong')
@@ -186,3 +188,47 @@ class SettingsTest(FolderTestCase):
             with open(path, 'w') as f:
                 f.write(broken)
             self.assertEqual(Settings.load(path).folder, '')
+
+    def test_page_changes(self):
+        settings = Settings()
+        settings.update({'date_folders': True, 'volume': 0, 'side_width': 10_000, 'language': 'en'})
+        self.assertEqual((settings.date_folders, settings.volume, settings.side_width, settings.language),
+                         (True, 0.0, 640, 'en'))
+        for wrong in ({'folder': 'x'}, {'dest': 'x'}, {'volume': '1'}, {'side_width': True}, {'other': 1}):
+            with self.assertRaises(ValueError):
+                settings.update({'keep_awake': False, **wrong})
+            self.assertTrue(settings.keep_awake)
+        settings.update({'language': 'xx'})
+        self.assertEqual(settings.language, 'pt-BR')
+
+
+class KeepAwakeTest(ServerTestCase):
+    def flags(self):
+        calls = []
+        awake = keep_awake.KeepAwake(self.app.awake_flags, calls.append)
+        awake.check()
+        awake.check()
+        return calls
+
+    def test_only_while_working(self):
+        self.assertEqual(self.flags(), [])
+        release = threading.Event()
+        self.addCleanup(release.set)
+        self.app.start_job(lambda: SlowJob(release))
+        self.assertEqual(self.flags(), [keep_awake.SYSTEM])
+        self.post('/api/settings', {'keep_awake': False})
+        self.assertEqual(self.flags(), [])
+
+    def test_while_playing_if_chosen(self):
+        self.post('/api/playing', {'playing': True})
+        self.assertEqual(self.flags(), [])
+        self.assertEqual(self.post('/api/settings', {'keep_awake_playing': True})['keep_awake_playing'], True)
+        self.assertEqual(self.flags(), [keep_awake.SYSTEM | keep_awake.DISPLAY])
+        self.post('/api/playing', {'playing': False})
+        self.assertEqual(self.flags(), [])
+
+    def test_settings_are_saved(self):
+        self.post('/api/settings', {'side_collapsed': True})
+        self.assertTrue(Settings.load(self.config).side_collapsed)
+        self.assertEqual(self.get_json('/api/settings')['dest'], self.dest)
+        self.assert_refused(400, self.post, '/api/settings', {'folder': 'C:/'})

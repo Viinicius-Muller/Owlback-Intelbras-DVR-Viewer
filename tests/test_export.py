@@ -16,8 +16,8 @@ class ExportTestCase(FolderTestCase):
             video.save(os.path.join(self.source, video.vehicle))
         return FolderLibrary(self.source)
 
-    def download(self, library, file_format='original'):
-        job = Download(library, library.recordings, file_format, self.dest)
+    def download(self, library, file_format='original', date_folders=False):
+        job = Download(library, library.recordings, file_format, self.dest, date_folders)
         job.check()
         job.run()
         return job
@@ -85,6 +85,21 @@ class DavDownloadTest(ExportTestCase):
         job = self.download(library)
         self.assertEqual(job.items[0].path, path[:-4] + ' (2).dav')
         self.assertEqual(read_file(path), b'other')
+
+    def test_date_folders(self):
+        library = self.library(Video(), Video(START + 86400))
+        job = self.download(library, date_folders=True)
+        self.assertEqual(sorted(os.path.relpath(path, self.dest) for path in files_in(self.dest)),
+                         [os.path.join(day, os.path.basename(item.recording.path))
+                          for day, item in zip(('2026-03-10', '2026-03-11'), job.items)])
+
+    def test_changing_the_folder_choice_does_not_download_again(self):
+        library = self.library(Video(), Video(channel=2))
+        self.download(library, date_folders=True)
+        os.remove(files_in(self.dest)[0])
+        again = self.download(library)
+        self.assertEqual((again.skipped, again.saved), (1, 1))
+        self.assertEqual(self.download(library, date_folders=True).skipped, 2)
 
     def test_vehicles_with_the_same_names(self):
         library = self.library(Video(vehicle='one'), Video(vehicle='two'))

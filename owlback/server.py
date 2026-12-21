@@ -11,7 +11,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from owlback import mp4
+from owlback import keep_awake, mp4
 from owlback.config import CONFIG_FILE, WEB_FOLDER, Settings
 from owlback.export import DOWNLOAD_FORMATS, Download, Export
 from owlback.folder_picker import pick_folder
@@ -24,6 +24,7 @@ MAX_BODY = 1 << 20
 MAX_EXPORT_SECONDS = 24 * 3600
 MAX_SCALE = 16
 HEARTBEAT = 2                   # seconds
+PLAYING_LEASE = 45              # the page tells again while it keeps playing
 STARTUP_TIMEOUT, CLOSED_TIMEOUT = 50, 10
 
 
@@ -45,6 +46,7 @@ class App:
         self.jobs, self.jobs_lock = {}, threading.Lock()
         self.windows, self.windows_lock = 0, threading.Lock()
         self.close_after, self.closing = time.monotonic() + STARTUP_TIMEOUT, False
+        self.playing_until = 0.0
 
     # ------------------------------------------------ recordings
 
@@ -109,6 +111,23 @@ class App:
 
     def is_busy(self):
         return any(job.is_running() for job in list(self.jobs.values()))
+
+    # ------------------------------------------------ preferences
+
+    def change_settings(self, changes):
+        self.settings.update(changes)
+        self.settings.save(self.config)
+
+    def set_playing(self, playing):
+        self.playing_until = time.monotonic() + PLAYING_LEASE if playing else 0.0
+
+    def awake_flags(self):
+        """What Windows must keep on now. The screen may turn off during a download."""
+        if not self.settings.keep_awake:
+            return 0
+        if self.settings.keep_awake_playing and time.monotonic() < self.playing_until:
+            return keep_awake.SYSTEM | keep_awake.DISPLAY
+        return keep_awake.SYSTEM if self.is_busy() else 0
 
     # ------------------------------------------------ lifetime
 
@@ -210,6 +229,9 @@ class Handler(BaseHTTPRequestHandler):
     def get_library(self, _):
         self.reply_json({**self.app.current_library().to_json(), 'dest': self.app.settings.dest})
 
+    def get_settings(self, _):
+        self.reply_json(self.app.settings.for_page())
+
     def get_scan(self, _):
         done, total = self.app.scan
         self.reply_json({'done': done, 'total': total})
@@ -257,6 +279,14 @@ class Handler(BaseHTTPRequestHandler):
             settings.save(self.app.config)
         self.reply_json({'path': path})
 
+    def post_settings(self, data):
+        self.app.change_settings(data)
+        self.reply_json(self.app.settings.for_page())
+
+    def post_playing(self, data):
+        self.app.set_playing(bool(data['playing']))
+        self.reply_json({})
+
     def pick(self, title, start):
         if not self.app.picker_lock.acquire(blocking=False):
             return ''               # the dialog is already open
@@ -283,7 +313,8 @@ class Handler(BaseHTTPRequestHandler):
         if data['format'] not in DOWNLOAD_FORMATS:
             raise ValueError('format')
         library = self.app.library_of(data['lib'])
-        return Download(library, find_recordings(library, data['ids']), data['format'], self.app.destination())
+        return Download(library, find_recordings(library, data['ids']), data['format'], self.app.destination(),
+                        self.app.settings.date_folders)
 
     def post_estimate(self, data):
         self.reply_json(self.download(data).estimate())
@@ -320,10 +351,13 @@ ROUTES = {
     ('GET', '/api/alive'): Handler.get_alive,
     ('GET', '/api/library'): Handler.get_library,
     ('GET', '/api/scan'): Handler.get_scan,
+    ('GET', '/api/settings'): Handler.get_settings,
     ('GET', '/api/segment'): Handler.get_segment,
     ('GET', '/api/job'): Handler.get_job,
     ('POST', '/api/folder'): Handler.post_folder,
     ('POST', '/api/destination'): Handler.post_destination,
+    ('POST', '/api/settings'): Handler.post_settings,
+    ('POST', '/api/playing'): Handler.post_playing,
     ('POST', '/api/card'): Handler.post_card,
     ('POST', '/api/export'): Handler.post_export,
     ('POST', '/api/estimate'): Handler.post_estimate,
@@ -355,5 +389,6 @@ def serve(folder=None, on_ready=print):
     app = App(folder)
     server = make_server(app)
     threading.Thread(target=close_when_unused, args=(app, server), daemon=True).start()
+    keep_awake.KeepAwake(app.awake_flags).start()
     on_ready(f'http://127.0.0.1:{server.server_port}/?k={app.token}' + ('&load=1' if folder else ''))
     server.serve_forever()
