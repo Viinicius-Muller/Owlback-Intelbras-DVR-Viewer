@@ -60,6 +60,40 @@ class LifetimeTest(ServerTestCase):
         self.assertTrue(self.app.should_close())
 
 
+class ShowWindowTest(ServerTestCase):
+    """The icon asked for the window while none is found."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.object(browser_window, 'bring_to_front', return_value=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.opened = 0
+        self.icon = server.make_tray(self.app, self.open_window)
+
+    def open_window(self):
+        self.app.window_opening()
+        self.opened += 1
+
+    def test_a_double_click_opens_one_window(self):
+        self.icon.on_open()
+        self.icon.on_open()
+        self.assertEqual(self.opened, 1)
+
+    def test_opens_again_right_after_closed(self):
+        self.icon.on_open()
+        self.app.window_opened()
+        self.app.window_closed()
+        self.icon.on_open()
+        self.assertEqual(self.opened, 2)
+
+    def test_tries_again_if_the_window_never_came(self):
+        with mock.patch.object(server, 'OPENING_TIMEOUT', 0):
+            self.icon.on_open()
+        self.icon.on_open()
+        self.assertEqual(self.opened, 2)
+
+
 class MenuTest(unittest.TestCase):
     def test_in_every_language(self):
         for language in LANGUAGES:

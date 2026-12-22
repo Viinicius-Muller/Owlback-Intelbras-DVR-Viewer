@@ -29,6 +29,7 @@ MAX_SCALE = 16
 HEARTBEAT = 2                   # seconds
 PLAYING_LEASE = 45              # the page tells again while it keeps playing
 STARTUP_TIMEOUT, CLOSED_TIMEOUT = 50, 10
+OPENING_TIMEOUT = 10            # a window that has not loaded by then is not coming
 
 
 class StaleLibraryError(RecordingError):
@@ -50,6 +51,7 @@ class App:
         self.jobs, self.jobs_lock = {}, threading.Lock()
         self.windows, self.windows_lock = 0, threading.Lock()
         self.close_after, self.closing, self.quitting = time.monotonic() + STARTUP_TIMEOUT, False, False
+        self.opening_until = 0.0    # while a window that was asked for has not loaded yet
         self.tray = None            # only where there is a window to show again
         self.playing_until = 0.0
 
@@ -144,9 +146,16 @@ class App:
 
     # ------------------------------------------------ lifetime
 
+    def window_opening(self):
+        self.opening_until = time.monotonic() + OPENING_TIMEOUT
+
+    def is_window_opening(self):
+        return time.monotonic() < self.opening_until
+
     def window_opened(self):
         with self.windows_lock:
             self.windows += 1
+            self.opening_until = 0.0
 
     def window_closed(self):
         with self.windows_lock:
@@ -466,7 +475,8 @@ def tray_labels(language):
 def make_tray(app, open_window):
     """The icon that keeps Owlback running without its window: it shows the window again, or quits."""
     def show_window():
-        if not browser_window.bring_to_front():
+        # a double click asks twice, the second time before the window exists
+        if not browser_window.bring_to_front() and not app.is_window_opening():
             open_window()
 
     def quit_all():
@@ -482,6 +492,7 @@ def serve(folder=None, on_ready=print, tray=False):
     server = make_server(app)
 
     def open_window():
+        app.window_opening()
         loads = folder or app.library is not None       # what was open is shown again
         on_ready(f'http://127.0.0.1:{server.server_port}/?k={app.token}' + ('&load=1' if loads else ''))
 
