@@ -82,8 +82,8 @@
  "sound.volume": "Volume",
  "sound.none": "This recording has no sound",
  "sound.onlyNormalSpeed": "Sound only at 1× speed",
- "sound.mute": "Turn the sound off (M key)",
- "sound.unmute": "Turn the sound on (M key)",
+ "sound.mute": "Volume (the M key turns the sound off)",
+ "sound.unmute": "Volume (the M key turns the sound on)",
 
  "clip.start": "Mark start",
  "clip.end": "Mark end",

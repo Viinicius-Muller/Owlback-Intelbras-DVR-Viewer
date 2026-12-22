@@ -15,6 +15,7 @@ const SEEK_MARGIN = 1;
 
 let context = null, volume = null;
 let isMuted = true;
+let level = 1;                          // the volume heard when the sound is on
 let track = null;
 
 // The sound of one recording, fetched in pieces and scheduled on the audio clock.
@@ -154,7 +155,6 @@ function showButton(tile) {
   button.classList.toggle('muted', isMuted);
   button.classList.toggle('off', !tile || state.speed !== 1);
   button.title = t(why);
-  button.setAttribute('aria-pressed', String(!isMuted));
 }
 
 export function toggleSound() {
@@ -162,20 +162,51 @@ export function toggleSound() {
   if (!isMuted && !context) {
     context = new AudioContext();
     volume = context.createGain();
-    volume.gain.value = settings.volume;
+    volume.gain.value = level;
     volume.connect(context.destination);
   }
   if (!isMuted) context.resume();
+  showLevel();
   followClock(state.playing);
 }
 
+// The slider is at 0 while the sound is off: it comes back at the level it had.
+function showLevel() {
+  const slider = $('volume'), value = isMuted ? 0 : level;
+  slider.value = value;
+  slider.style.setProperty('--level', value);
+}
+
+// The button opens the slider above it.
+function showSlider(isShown) {
+  $('vpop').hidden = !isShown;
+  $('sound').setAttribute('aria-expanded', String(isShown));
+  if (isShown) $('volume').focus();
+}
+
 export function startSound() {
-  const slider = $('volume');
-  slider.value = settings.volume;
+  const slider = $('volume'), box = $('sound').parentElement;
+  level = settings.volume > 0 ? settings.volume : 1;
+  showLevel();
   slider.oninput = () => {
-    if (volume) volume.gain.value = +slider.value;
-    if (isMuted && +slider.value > 0) toggleSound();
+    const value = +slider.value;
+    if (value > 0) {
+      level = value;
+      if (volume) volume.gain.value = value;
+    }
+    if (isMuted === value > 0) toggleSound();
+    else showLevel();
   };
-  slider.onchange = () => saveSettings({volume: +slider.value});
-  $('sound').onclick = toggleSound;
+  slider.onchange = () => {
+    if (+slider.value > 0) saveSettings({volume: level});
+  };
+  $('sound').onclick = () => showSlider($('vpop').hidden);
+  document.addEventListener('pointerdown', event => {
+    if (!$('vpop').hidden && !box.contains(event.target)) showSlider(false);
+  });
+  box.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || $('vpop').hidden) return;
+    showSlider(false);
+    $('sound').focus();
+  });
 }
