@@ -122,9 +122,9 @@ def read_videos(paths, progress=lambda done, total: None, survey=None, locate=sa
 
 
 @contextmanager
-def reading_pool():
+def reading_pool(threads=PARALLEL_READS):
     """Threads for many reads at once. When the reading stops halfway, the pending ones are dropped."""
-    pool = ThreadPoolExecutor(PARALLEL_READS)
+    pool = ThreadPoolExecutor(threads)
     try:
         yield pool
     finally:

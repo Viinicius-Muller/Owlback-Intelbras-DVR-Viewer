@@ -122,7 +122,7 @@ class BlockVolumeTest(VolumeTestCase):
     def test_progress_and_stopping(self):
         blocks, seen = volume_blocks(Video(filler=HEAVY), 1), []
         self.library(blocks, progress=lambda *state: seen.append(state))
-        self.assertEqual(seen, [(1, 2), (2, 2), (1, 1)])        # the files, then the recording
+        self.assertEqual(seen, [(1, 4), (2, 4), (2, 2)])        # the files, then the recording, half each
 
         def stop(done, total):
             raise RecordingError('closed')
@@ -214,7 +214,7 @@ class CardVolumeTest(VolumeTestCase):
         FolderLibrary(self.source, lambda *state: seen.append(state))
         files = len(seen) - 2                       # with blocks left out of the index, then the recordings
         self.assertGreater(files, 1)
-        self.assertEqual(seen, [(n, files) for n in range(1, files + 1)] + [(1, 2), (2, 2)])
+        self.assertEqual(seen, [(n, 2 * files) for n in range(1, files + 1)] + [(3, 4), (4, 4)])
 
     def test_new_event_starts_again_in_a_new_block(self):
         """The block before it ends early, with old frames in the rest: they are left out."""

@@ -5,7 +5,6 @@ import re
 import secrets
 from abc import ABC, abstractmethod
 from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from owlback.formats import block_volume, dhav, fat32, h264_file
@@ -23,6 +22,8 @@ MAX_LISTED = 300                # unsupported files sent to the page, for each r
 RECENT_SLOTS = 12
 MAX_OVERLAP = 60                # seconds that a recorder repeats between one video and the next
 DRIVE_REMOVABLE = 2
+NUMBERED_STAGES = 2
+IDENTIFY_THREADS = 8
 
 
 @dataclass
@@ -98,13 +99,36 @@ class Library(ABC):
                 'slots': [slot.to_json() for slot in self.slots()]}
 
 
+class Stages:
+    """One progress for work done in stages, each an equal part of it: the total never goes back.
+
+    A stage starts when the count of what is done starts again. One more than
+    expected is shown as finished.
+    """
+
+    def __init__(self, progress, count):
+        self.progress, self.count = progress, max(1, count)
+        self.stage, self.last = -1, None
+
+    def __call__(self, done, total):
+        if self.last is None or done <= self.last:
+            self.stage += 1
+        self.last = done
+        if self.stage < self.count:
+            self.progress(self.stage * total + done, self.count * total)
+        else:
+            self.progress(1, 1)
+
+
 class FolderLibrary(Library):
     def __init__(self, folder, progress=lambda done, total: None, drive=None):
         super().__init__(folder)
         self.drive = drive          # the recorder card that holds the folder, if any
         self.videos = defaultdict(list)         # recorder -> videos to be joined by hour
         numbered, others = self.sort_files()
-        self.add_others(others)
+        # files read one by one; for each folder of numbered files, its headers, then its recordings
+        progress = Stages(progress, bool(others) + NUMBERED_STAGES * len(numbered))
+        self.add_others(others, progress)
         for own_folder, paths in numbered.items():
             self.videos[own_folder, 'numbered'] = self.read_numbered(own_folder, sorted(paths), progress)
         for recorder, own in self.videos.items():
@@ -132,9 +156,10 @@ class FolderLibrary(Library):
                 others.append((path, size))
         return numbered, others
 
-    def add_others(self, files):
-        with ThreadPoolExecutor(8) as pool:
-            for (path, _), found in zip(files, pool.map(identify, files)):
+    def add_others(self, files, progress):
+        with block_volume.reading_pool(IDENTIFY_THREADS) as pool:
+            for done, ((path, _), found) in enumerate(zip(files, pool.map(identify, files)), 1):
+                progress(done, len(files))
                 if isinstance(found, str):
                     self.reject(path, found)
                 elif isinstance(found, Video):

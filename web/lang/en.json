@@ -10,7 +10,6 @@
  "folder.readingCard": "Reading the card…",
  "folder.cardName": "SD card ({drive})",
  "folder.reading": "Reading the folder…",
- "folder.readingPercent": "Reading the folder: {percent}%",
  "folder.unreadable": "The folder could not be read",
  "folder.pickRecordings": "Folder with the recordings",
  "folder.pickDestination": "Where to save the videos",

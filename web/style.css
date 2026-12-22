@@ -81,6 +81,15 @@ details.has>summary{color:var(--accent)}
 #empty p{margin:0}
 
 footer{background:var(--panel);border-top:1px solid var(--line);padding:10px 16px 12px;display:grid;gap:8px;min-width:0}
+#loader{position:absolute;inset:0;z-index:2;background:var(--bg);display:grid;place-content:center;justify-items:center;gap:10px;animation:appear .25s ease-out}
+.ring{width:64px;height:64px;margin-bottom:6px;animation:spin 2s linear infinite}
+.ring circle{fill:none;stroke-width:4;stroke-linecap:round}
+.ring .track{stroke:var(--line)}
+.ring .arc{stroke:var(--accent);stroke-dasharray:1 126;animation:breathe 1.5s cubic-bezier(.4,0,.2,1) infinite}
+#lpercent{min-height:30px;font-size:22px;font-weight:600;color:var(--text)}
+@keyframes breathe{0%{stroke-dasharray:1 126;stroke-dashoffset:0}50%{stroke-dasharray:90 126;stroke-dashoffset:-35}100%{stroke-dasharray:90 126;stroke-dashoffset:-124}}
+@keyframes appear{from{opacity:0}}
+@media(prefers-reduced-motion:reduce){.ring{animation-duration:6s}.ring .arc{animation:none;stroke-dasharray:60 126}}
 .clip{margin-top:14px}
 .time{position:relative;padding-top:2px}
 /* Drawn here because the browser's own bar changes colour under the mouse. The thumb radius is THUMB_RADIUS in player.js. */

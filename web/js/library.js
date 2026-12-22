@@ -6,25 +6,32 @@ import {updateDownloadButton} from './download.js';
 import {applyFilters, resetFilters} from './filters.js';
 import {recordings} from './format.js';
 import {t} from './i18n.js';
+import {hideLoader, setLoaderProgress, showLoader} from './loader.js';
 import {closeVideos, openSlot, setSolo, toggleSolo} from './player.js';
 import {hasRecordings, state} from './state.js';
 import {Tile} from './tile.js';
 
 const SCAN_INTERVAL = 500;              // milliseconds
+const SHOW_AFTER = 300;                 // milliseconds: what opens sooner shows no circle
 
-// Some folders take minutes the first time.
-async function withProgress(request) {
+// Some folders take minutes the first time. While a folder is being picked, the circle waits for the reading.
+async function withProgress(request, text, isPicking = false) {
+  const show = () => showLoader(text);
+  const delay = isPicking ? 0 : setTimeout(show, SHOW_AFTER);
   let finished = false;
   const timer = setInterval(async () => {
     const {done, total} = await get('scan').catch(() => ({}));
     if (!total || finished) return;
-    $('count').textContent = t('folder.readingPercent', {percent: Math.floor(100 * done / total)});
+    show();
+    setLoaderProgress(done / total);
   }, SCAN_INTERVAL);
   try {
     return await request;
   } finally {
     finished = true;
+    clearTimeout(delay);
     clearInterval(timer);
+    hideLoader();
   }
 }
 
@@ -32,7 +39,7 @@ export async function loadLibrary() {
   closeVideos();
   state.clipStart = state.clipEnd = null;
   $('count').textContent = t('folder.reading');
-  const library = state.library = await withProgress(get('library'));
+  const library = state.library = await withProgress(get('library'), t('folder.reading'));
   const unsupported = library.unsupported.reduce((sum, group) => sum + group.count, 0);
   $('folder').textContent = library.card ? t('folder.cardName', {drive: library.card})
     : library.folder.split(/[\\/]/).filter(Boolean).slice(-2).join(' / ');
@@ -42,7 +49,7 @@ export async function loadLibrary() {
   showDestination(library.dest);
   updateDownloadButton();
   state.tiles = library.channels.map(channel => new Tile(channel, toggleSolo));
-  $('stage').replaceChildren(...state.tiles.map(tile => tile.element), $('empty'));
+  $('stage').replaceChildren(...state.tiles.map(tile => tile.element), $('empty'), $('loader'));
   showCameraChecks($('ecams'), library.channels, () => true);
   resetFilters();
   $('days').replaceChildren();
@@ -55,12 +62,13 @@ function whatToDo(unsupported) {
   return unsupported ? t('folder.noCompatible', {count: unsupported}) : t('folder.noRecordings');
 }
 
-async function openWith(button, path, busyText, request = {}) {
+// busy: the text of the button meanwhile; reading: the text under the circle; picks: a folder is picked first.
+async function openWith(button, path, {busy, reading, picks = false, request = {}}) {
   const count = $('count').textContent;
   button.disabled = true;
-  button.textContent = busyText;
+  button.textContent = busy;
   try {
-    if ((await withProgress(post(path, request))).path) await loadLibrary();
+    if ((await withProgress(post(path, request), reading, picks)).path) await loadLibrary();
   } catch (error) {
     $('count').textContent = count;
     toast(error.message);
@@ -101,6 +109,7 @@ function resume() {
 }
 
 export function startLibrary() {
-  $('open').onclick = () => openWith($('open'), 'folder', t('folder.opening'), {title: t('folder.pickRecordings')});
-  $('card').onclick = () => openWith($('card'), 'card', t('folder.readingCard'));
+  $('open').onclick = () => openWith($('open'), 'folder', {busy: t('folder.opening'), reading: t('folder.reading'),
+                                                         picks: true, request: {title: t('folder.pickRecordings')}});
+  $('card').onclick = () => openWith($('card'), 'card', {busy: t('folder.readingCard'), reading: t('folder.readingCard')});
 }
