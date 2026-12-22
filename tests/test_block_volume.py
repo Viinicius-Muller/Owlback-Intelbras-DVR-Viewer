@@ -1,6 +1,5 @@
 import os
 import tempfile
-import zlib
 from unittest import mock
 
 from owlback import index_cache
@@ -217,11 +216,22 @@ class CardVolumeTest(VolumeTestCase):
         self.assertGreater(files, 1)
         self.assertEqual(seen, [(n, files) for n in range(1, files + 1)] + [(1, 2), (2, 2)])
 
-    def test_event_changes_in_the_middle(self):
-        video = Video(filler=HEAVY)
-        blocks = [with_event(block, event) for block, event in zip(volume_blocks(video, 1), (1, 5, 142, 7))]
-        recording, = self.card(blocks).recordings
-        self.assertEqual(self.count_frames(recording), WHOLE)
+    def test_new_event_starts_again_in_a_new_block(self):
+        """The block before it ends early, with old frames in the rest: they are left out."""
+        old = Video(START - 90000, 4, filler=HEAVY).to_dc()
+        first = volume_blocks(Video(START, 5, filler=HEAVY), 1, leftover=old)
+        then = volume_blocks(Video(START + 20, 10, filler=HEAVY), 1, len(first), index=len(first), event=12)
+        recording, = self.card(first + then).recordings
+        self.assertEqual([(p.video.start - START, p.video.end - START) for p in recording.pieces], [(0, 5), (20, 30)])
+        self.assertIn(self.count_frames(recording), range(15 * FPS - 2, 15 * FPS + 1))
+
+    def test_written_again_after_a_new_event(self):
+        """The recorder may write again, in the blocks of the new event, what it had just written."""
+        first = volume_blocks(Video(START, 8, filler=HEAVY), 1, leftover=os.urandom(100000))
+        again = volume_blocks(Video(START, 14, filler=HEAVY), 1, len(first), index=len(first), event=12)
+        recording, = self.card(first + again).recordings
+        self.assertEqual([(p.video.start - START, p.video.end - START) for p in recording.pieces], [(0, 14)])
+        self.assertEqual(self.count_frames(recording), 14 * FPS - 1)
 
     def test_new_recordings_with_the_same_dates(self):
         """The recorder writes inside files made when the card was formatted, without changing their dates."""
@@ -324,10 +334,3 @@ def device_copy(folder, device, shift=0):
             offset += len(data)
         f.write(bytes(shift))
     return fat32.CardFiles(files)
-
-
-def with_event(block, event):
-    """The block with another event in its header."""
-    header = bytearray(block[:28])
-    header[22:26] = event.to_bytes(4, 'little')
-    return bytes(header) + zlib.crc32(header).to_bytes(4, 'little') + block[32:]

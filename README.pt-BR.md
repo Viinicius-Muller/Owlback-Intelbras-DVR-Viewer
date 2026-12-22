@@ -81,7 +81,7 @@ O cartão usa o sistema de arquivos do próprio gravador (`rmfs4.0`), dividido e
 | Índice do gravador, com o cabeçalho de todos os blocos | Lido: o cartão abre em alguns segundos na primeira vez e em cerca de um segundo depois, e o Owlback percebe quando o gravador gravou algo novo. Gravações que o gravador deixou fora do índice, mas que ainda estão no cartão, também são encontradas e mostradas |
 | Vídeo H.264 (1280 × 720 no cartão testado) | Reproduzido, e salvo em `.mp4` sem recodificar ou no formato original (`.264`) |
 | Som (IMA ADPCM, nas câmeras com microfone) | Reproduzido, e salvo em AAC no `.mp4` |
-| Marcas de evento dentro de uma gravação | Reconhecidas, para não dividirem a gravação |
+| Trocas de evento dentro de uma gravação | Reconhecidas: o gravador recomeça num bloco novo. As sobras antigas no fim do bloco anterior ficam de fora, e o que ele grava duas vezes aparece uma vez só |
 | Trajeto GPS (um arquivo `.dat` por dia), alarmes, estatísticas e informações do aparelho | Ainda não lidos |
 
 ## Como começar

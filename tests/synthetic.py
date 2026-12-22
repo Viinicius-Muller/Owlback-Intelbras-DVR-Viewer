@@ -245,13 +245,13 @@ def volume_block(video, data, index, recording, sequence, date=None, kind=7, eve
     return (header.ljust(VOLUME_DATA, b'\0') + data).ljust(VOLUME_BLOCK, b'\0')
 
 
-def volume_blocks(video, recording, sequence=0, leftover=b''):
-    """The blocks of one video. `leftover`: old data after its end."""
+def volume_blocks(video, recording, sequence=0, leftover=b'', index=0, event=1):
+    """The blocks of one video. `leftover`: old data after its end; index: the place of its first block."""
     data, size = video.to_dc(), VOLUME_BLOCK - VOLUME_DATA
     parts = [data[i:i + size] for i in range(0, len(data), size)]
     parts[-1] = (parts[-1] + leftover)[:size]
     step = video.seconds / (len(data) / size)
-    return [volume_block(video, part, i, recording, sequence + i, video.start + int(i * step))
+    return [volume_block(video, part, index + i, recording, sequence + i, video.start + int(i * step), event=event)
             for i, part in enumerate(parts)]
 
 

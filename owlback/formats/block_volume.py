@@ -5,7 +5,9 @@ hidden and without extension (0001, 0002...).
 
 Every file holds 32 blocks of 4 MB, in no particular order. The header of a block
 says which camera and recording it belongs to and its place in that recording.
-Without the headers, the blocks of a recording form one stream of frames.
+Without the headers, the blocks of a recording form one stream of frames, which
+starts again from a new block when the event changes: the block before it ends
+early, with old frames in the rest.
 
 The first block of 0001 is the index of the volume (file system "rmfs4.0"): a
 copy of the header of every block, in order. Reading it takes one read instead
@@ -109,13 +111,14 @@ def read_videos(paths, progress=lambda done, total: None, survey=None, locate=sa
             blocks, unreadable = survey.blocks, list(survey.unreadable)
         else:
             blocks, unreadable = scan_blocks(paths, pool, progress, locate)
-        runs, videos = find_runs(blocks), []
-        for done, (video, failed) in enumerate(pool.map(partial(try_join, locate=locate), runs), 1):
-            videos += [video] if video else []
+        runs, joined = find_runs(blocks), []
+        for done, (run, (video, failed)) in enumerate(zip(runs, pool.map(partial(try_join, locate=locate), runs)), 1):
+            if video:
+                joined.append(((run[0].channel, run[0].recording), video))
             if failed and failed not in unreadable:
                 unreadable.append(failed)
             progress(done, len(runs))
-        return videos, unreadable
+        return without_repeats(joined), unreadable
 
 
 @contextmanager
@@ -304,21 +307,33 @@ def from_rows(rows, paths):
 
 
 def find_runs(blocks):
-    """Lists of blocks that follow each other without anything missing.
-
-    The event changes in the middle of a recording, so it does not separate them.
-    """
+    """Lists of blocks whose frames form one stream: one after the other, with the same event."""
     runs = []
     blocks = sorted(blocks, key=lambda b: (b.channel, b.recording, b.sequence))
     for _, own in groupby(blocks, key=lambda b: (b.channel, b.recording)):
         previous = None
         for block in own:
-            if previous and block.index == previous.index + 1:
+            if previous and block.index == previous.index + 1 and block.event == previous.event:
                 runs[-1].append(block)
             else:
                 runs.append([block])
             previous = block
     return runs
+
+
+def without_repeats(joined):
+    """The videos of these ((channel, recording), video), in order of writing, without those written again.
+
+    When an event starts, the recorder may write again, in new blocks, what it had
+    just written: the earlier video is then all inside a later one.
+    """
+    videos = []
+    for _, own in groupby(sorted(joined, key=itemgetter(0)), key=itemgetter(0)):
+        own = [video for _, video in own]
+        videos += [video for i, video in enumerate(own) if not any(
+            other.start <= video.start and video.end <= other.end
+            and (other.end - other.start, j) > (video.end - video.start, i) for j, other in enumerate(own) if j != i)]
+    return videos
 
 
 def try_join(run, locate=same_place):

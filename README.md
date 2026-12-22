@@ -81,7 +81,7 @@ The card holds the recorder's own file system (`rmfs4.0`), spread over files of 
 | Recorder's index, with the header of every block | Read: the card opens in a few seconds the first time and in about a second after that, and Owlback notices when the recorder has written to it. Recordings the recorder left out of its index, still on the card, are found and shown too |
 | H.264 video (1280 × 720 on the card tested) | Played, and saved as `.mp4` without re-encoding or in the original format (`.264`) |
 | Sound (IMA ADPCM, on the cameras with a microphone) | Played, and saved as AAC in the `.mp4` |
-| Event marks inside a recording | Recognised, so that they do not split the recording |
+| Event changes inside a recording | Recognised: the recorder starts again in a new block. The old frames left at the end of the block before are left out, and what it writes twice is shown once |
 | GPS track (one `.dat` file a day), alarms, statistics and device information | Not read yet |
 
 ## Getting started

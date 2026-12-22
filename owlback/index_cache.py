@@ -5,7 +5,7 @@ import os
 
 from owlback.config import CACHE_FOLDER, write_json
 
-VERSION = 2                     # to be changed when the content of the index changes
+VERSION = 3                     # to be changed when the content of the index changes
 
 
 class FolderIndex:
