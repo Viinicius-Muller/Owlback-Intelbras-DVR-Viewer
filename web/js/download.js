@@ -100,10 +100,8 @@ function setBusy(isBusy) {
   $('dcancel').disabled = false;
   $('download').classList.toggle('busy', isBusy);
   if (isBusy) showProgress(0);
-  else {
-    $('dtext').textContent = t('download.button');
-    updateDownloadButton();
-  }
+  else $('dtext').textContent = t('download.button');
+  updateDownloadButton();
 }
 
 // While downloading, the button shows the progress.
@@ -119,15 +117,14 @@ function showProgress(progress) {
   $('dtext').textContent = t('download.progress', {percent});
 }
 
-function showStatus(status, startedAt) {
+function showStatus(status) {
   showProgress(status.progress);
   if (!status.bytes) return showSummary(t('download.preparing'), 'loading');
-  const elapsed = (performance.now() - startedAt) / 1000;
-  const left = status.bytes ? elapsed * (status.total / status.bytes - 1) : 0;
+  const left = status.elapsed * (status.total / status.bytes - 1);
   const values = {
     count: status.count, recordings: recordings(status.todo), done: size(status.bytes), total: size(status.total),
   };
-  const hasPrediction = elapsed > MIN_TIME_TO_PREDICT && left;
+  const hasPrediction = status.elapsed > MIN_TIME_TO_PREDICT && left;
   showSummary(hasPrediction ? t('download.statusWithTime', {...values, left: remaining(left)})
     : t('download.status', values));
 }
@@ -148,12 +145,21 @@ async function download(event) {
   $('dmsg').replaceChildren();
   $('dgo').disabled = true;
   showSummary(t('download.preparing'), 'loading');
+  await follow(async () => (await postAboutLibrary('download', wanted())).key);
+}
+
+// One started by a window closed before it ended.
+export function resumeDownload(running) {
+  follow(async () => running.key);
+}
+
+// start() gives the key of the download.
+async function follow(start) {
   try {
-    job = (await postAboutLibrary('download', wanted())).key;
+    job = await start();
     setBusy(true);
     $('dcancel').focus();
-    const startedAt = performance.now();
-    showResult(await followJob(job, status => showStatus(status, startedAt)));
+    showResult(await followJob(job, showStatus));
   } catch (error) {
     showSummary('');
     addMessages([error.message], 'err');

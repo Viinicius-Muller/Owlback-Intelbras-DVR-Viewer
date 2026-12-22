@@ -17,7 +17,7 @@ def open_window(url):
             exe = os.path.join(root, tail)
             if root and os.path.isfile(exe):
                 subprocess.Popen([exe, f'--app={url}', '--window-size=1440,900'])
-                window_icon.apply()
+                browser_window.apply_icon()
                 return
     webbrowser.open(url)
 
@@ -43,8 +43,9 @@ if sys.argv[1:2] == ['--pick-folder']:     # Owlback.exe asking itself for the f
     sys.exit()
 
 try:
-    from owlback import server, window_icon
-    server.serve(on_ready=open_window)
+    from owlback import browser_window, server, tray
+    if not tray.ask_running_to_open():      # already running, in the tray: it shows its window
+        server.serve(on_ready=open_window, tray=True)
 except Exception as e:
     import tkinter.messagebox as mb
     mb.showerror('Owlback', f'{opening_failed()}\n{e}')

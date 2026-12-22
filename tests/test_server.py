@@ -205,6 +205,18 @@ class ServerTest(ServerTestCase):
         release.set()
         self.assertEqual(sum(isinstance(result, str) for result in results), 1)
 
+    def test_a_window_opened_later_finds_the_running_job(self):
+        self.assertEqual(self.get_json('/api/running'), {})
+        release = threading.Event()
+        self.addCleanup(release.set)
+        key = self.app.start_job(lambda: SlowJob(release))
+        running = self.get_json('/api/running')
+        self.assertEqual((running['key'], running['kind'], running['state']), (key, 'export', 'running'))
+        self.assertGreaterEqual(running['elapsed'], 0)
+        release.set()
+        self.app.jobs[key].thread.join(10)
+        self.assertEqual(self.get_json('/api/running'), {})
+
     def post_picture(self, data, channel=2):
         url = self.address('/api/snapshot', channel=channel, time=START + 61)
         with urllib.request.urlopen(url, data) as reply:

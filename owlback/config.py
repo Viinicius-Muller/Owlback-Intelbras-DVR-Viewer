@@ -35,8 +35,8 @@ def default_destination():
 LANGUAGES = ('pt-BR', 'en')
 SIDE_WIDTH = 300                    # pixels, the list on the left
 MIN_SIDE_WIDTH, MAX_SIDE_WIDTH = 220, 640
-FOR_THE_PAGE = ('keep_awake', 'keep_awake_playing', 'date_folders', 'language', 'side_width', 'side_collapsed',
-                'volume')
+FOR_THE_PAGE = ('keep_awake', 'keep_awake_playing', 'date_folders', 'close_to_tray', 'language', 'side_width',
+                'side_collapsed', 'volume')
 
 
 def converted(value, expected):
@@ -53,6 +53,7 @@ class Settings:
     keep_awake: bool = True         # while downloading or exporting
     keep_awake_playing: bool = False
     date_folders: bool = False      # downloads go to dest\yyyy-mm-dd
+    close_to_tray: bool = False     # closing the window leaves Owlback running, by the clock
     language: str = LANGUAGES[0]
     side_width: int = SIDE_WIDTH
     side_collapsed: bool = False

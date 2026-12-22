@@ -6,6 +6,7 @@ import shutil
 import threading
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from time import monotonic
 
 from owlback import audio
 from owlback.ffmpeg import partial_path, require_ffmpeg, save_clips
@@ -76,12 +77,16 @@ class ClipReader:
 
 
 class Job(ABC):
-    """Work done in the background, followed by the page through status()."""
+    """Work done in the background, followed by the page through status().
+
+    kind tells the page which dialog shows it.
+    """
+    kind = ''
 
     def __init__(self, folder):
         self.folder = folder
         self.state, self.progress, self.error, self.cancelled = 'running', 0.0, None, False
-        self.thread = threading.Thread(target=self.run, daemon=True)
+        self.thread, self.started = threading.Thread(target=self.run, daemon=True), 0.0
 
     @abstractmethod
     def work(self):
@@ -91,6 +96,7 @@ class Job(ABC):
         """Raise RecordingError if it cannot start."""
 
     def start(self):
+        self.started = monotonic()
         self.thread.start()
 
     def is_running(self):
@@ -107,11 +113,14 @@ class Job(ABC):
             self.error, self.state = describe(e), 'error'
 
     def status(self):
-        return {'state': self.state, 'progress': self.progress, 'error': self.error}
+        """elapsed, in seconds, is the same for every window that follows the job, even one opened late."""
+        return {'state': self.state, 'progress': self.progress, 'error': self.error,
+                'elapsed': monotonic() - self.started}
 
 
 class Export(Job):
     """Save the range [start, end] as one MP4 for each camera."""
+    kind = 'export'
 
     def __init__(self, cameras, start, end, folder):
         super().__init__(folder)
@@ -119,7 +128,8 @@ class Export(Job):
         self.outputs, self.warnings = [], []
 
     def status(self):
-        return {**super().status(), 'outputs': self.outputs, 'warnings': self.warnings}
+        return {**super().status(), 'start': self.start_time, 'end': self.end_time, 'outputs': self.outputs,
+                'warnings': self.warnings}
 
     def check(self):
         require_ffmpeg()
@@ -224,6 +234,7 @@ class DownloadItem:
 
 class Download(Job):
     """Save whole recordings, as MP4 or as they are (identical copies)."""
+    kind = 'download'
 
     def __init__(self, library, recordings, file_format, folder, date_folders=False):
         super().__init__(folder)

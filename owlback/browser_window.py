@@ -1,4 +1,4 @@
-"""Sharp window and taskbar icon.
+"""The Owlback window, an Edge or Chrome --app window: its icon, and the tray's actions on it.
 
 Edge and Chrome build the icon of an --app window by enlarging the 16 px tab
 icon, which looks pixelated in the taskbar. This replaces it with the right
@@ -16,6 +16,7 @@ ICON = os.path.join(ROOT, 'branding', 'kit', 'icons', 'owlback.ico')
 WINDOW_CLASS, TITLE = 'Chrome_WidgetWin_1', 'Owlback'
 WM_SETICON, ICON_SMALL, ICON_BIG = 0x80, 0, 1
 IMAGE_ICON, LR_LOADFROMFILE, SMTO_ABORTIFHUNG = 1, 0x10, 2
+WM_CLOSE, SW_RESTORE = 0x10, 9
 
 
 def load_user32():
@@ -27,6 +28,9 @@ def load_user32():
                                            wintypes.UINT, wintypes.UINT, ctypes.c_void_p]
     user32.GetDpiForWindow.argtypes = [wintypes.HWND]
     user32.GetClassNameW.argtypes = user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.IsIconic.argtypes = user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+    user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
     return user32
 
 
@@ -62,6 +66,24 @@ def keep_icon(seconds):
         time.sleep(1)
 
 
-def apply(seconds=20):
+def apply_icon(seconds=20):
     """Icons belong to this process, which lives for as long as the window does."""
     threading.Thread(target=keep_icon, args=(seconds,), daemon=True).start()
+
+
+def bring_to_front():
+    """Show an open window in front of the others. False if none is open."""
+    user32 = load_user32()
+    windows = find_windows(user32)
+    if windows:
+        if user32.IsIconic(windows[0]):
+            user32.ShowWindow(windows[0], SW_RESTORE)
+        user32.SetForegroundWindow(windows[0])
+    return bool(windows)
+
+
+def close_all():
+    """As their close button does."""
+    user32 = load_user32()
+    for hwnd in find_windows(user32):
+        user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)

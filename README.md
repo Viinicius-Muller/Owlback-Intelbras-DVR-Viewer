@@ -51,6 +51,7 @@ Both card tests used the same 128 GB card, full of Intelbras recordings. These a
 - Skips recordings already saved, so an interrupted download can be continued
 - Optionally sorts the downloads into one folder per day
 - Keeps the PC from going to sleep during downloads and exports, and optionally during playback
+- Optionally keeps running in the system tray when its window is closed
 
 **Safety**
 
@@ -141,7 +142,7 @@ The interface starts in Portuguese. To change to English, click the gear at the 
 
 **Enlarge a camera:** double-click it. Double-click again to return to the grid.
 
-**Settings:** the gear sets the destination folder, folders by day, keeping the PC awake and the language. The list on the left collapses with the arrow at its top, and its edge can be dragged to change its width.
+**Settings:** the gear sets the destination folder, folders by day, keeping the PC awake, closing to the system tray and the language. The list on the left collapses with the arrow at its top, and its edge can be dragged to change its width.
 
 ### Keyboard shortcuts
 
