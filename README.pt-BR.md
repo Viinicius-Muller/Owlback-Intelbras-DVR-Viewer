@@ -51,6 +51,7 @@ Os dois testes de cartão usaram o mesmo cartão de 128 GB, cheio de gravações
 - Pula as gravações já salvas, então um download interrompido pode ser continuado
 - Se quiser, separa os downloads em uma pasta por dia
 - Impede a suspensão do PC durante downloads e exportações e, se quiser, durante a reprodução
+- Se quiser, continua rodando na bandeja do sistema quando a janela é fechada
 
 **Segurança**
 
@@ -139,7 +140,7 @@ Nos dois casos, as configurações ficam em `%LOCALAPPDATA%\Owlback`.
 
 **Ampliar uma câmera:** dê dois cliques nela. Dois cliques de novo voltam para a grade.
 
-**Configurações:** a engrenagem, no canto inferior direito, define a pasta de destino, as pastas por dia, a suspensão do PC e o idioma. A lista da esquerda recolhe pela seta no topo, e a borda dela pode ser arrastada para mudar a largura.
+**Configurações:** a engrenagem, no canto inferior direito, define a pasta de destino, as pastas por dia, a suspensão do PC, a bandeja do sistema e o idioma. A lista da esquerda recolhe pela seta no topo, e a borda dela pode ser arrastada para mudar a largura.
 
 ### Atalhos de teclado
 

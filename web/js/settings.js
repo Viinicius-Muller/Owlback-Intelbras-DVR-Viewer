@@ -5,8 +5,8 @@ import {$, el, toast} from './dom.js';
 import {LANGUAGES} from './i18n.js';
 
 export const settings = {
-  dest: '', keep_awake: true, keep_awake_playing: false, date_folders: false, language: 'pt-BR',
-  side_width: 300, side_collapsed: false, volume: 1,
+  dest: '', keep_awake: true, keep_awake_playing: false, date_folders: false, close_to_tray: false,
+  language: 'pt-BR', side_width: 300, side_collapsed: false, volume: 1,
 };
 
 export async function loadSettings() {
@@ -40,7 +40,9 @@ export function reportPlaying(playing) {
 
 /* ------------------------------------------------------------ dialog */
 
-const CHECKBOXES = {cdates: 'date_folders', cawake: 'keep_awake', cplaying: 'keep_awake_playing'};
+const CHECKBOXES = {
+  cdates: 'date_folders', cawake: 'keep_awake', cplaying: 'keep_awake_playing', ctray: 'close_to_tray',
+};
 
 function showChoices() {
   for (const [id, name] of Object.entries(CHECKBOXES)) $(id).checked = settings[name];

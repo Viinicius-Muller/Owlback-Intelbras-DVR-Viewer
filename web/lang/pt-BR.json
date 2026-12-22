@@ -113,7 +113,6 @@
  "export.title": "Exportar para MP4",
  "export.start": "Início",
  "export.end": "Fim",
- "export.note": "Um arquivo por câmera, sem perda de qualidade na imagem e com o som que houver. O vídeo pode começar até cerca de 2 segundos antes do início marcado.",
  "export.cancel": "Cancelar exportação",
  "export.close": "Fechar",
  "export.go": "Exportar",
@@ -179,8 +178,13 @@
  "settings.keepAwake": "Impedir a suspensão do PC durante downloads e exportações",
  "settings.keepAwakePlaying": "Também durante a reprodução, com a tela ligada",
  "settings.keepAwakeNote": "Fechar a tampa do notebook ou mandar suspender continua funcionando.",
+ "settings.closeToTray": "Ao fechar, manter o Owlback rodando na bandeja do sistema",
+ "settings.closeToTrayNote": "Clique no ícone perto do relógio para abrir a janela de novo. Para sair, use o botão direito.",
  "settings.language": "Idioma",
  "settings.close": "Fechar",
+
+ "tray.open": "Abrir o Owlback",
+ "tray.quit": "Sair",
 
  "count.recordings.one": "{n} gravação",
  "count.recordings.other": "{n} gravações",

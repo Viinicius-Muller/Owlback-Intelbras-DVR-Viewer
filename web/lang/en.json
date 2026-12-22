@@ -113,7 +113,6 @@
  "export.title": "Export to MP4",
  "export.start": "Start",
  "export.end": "End",
- "export.note": "One file per camera, with no loss of picture quality and with any sound there is. The video may start up to about 2 seconds before the marked start.",
  "export.cancel": "Cancel export",
  "export.close": "Close",
  "export.go": "Export",
@@ -179,8 +178,13 @@
  "settings.keepAwake": "Keep the PC from sleeping during downloads and exports",
  "settings.keepAwakePlaying": "Also while playing, with the screen on",
  "settings.keepAwakeNote": "Closing the laptop lid or choosing Sleep still works.",
+ "settings.closeToTray": "When closed, keep Owlback running in the system tray",
+ "settings.closeToTrayNote": "Click its icon near the clock to open the window again. To quit, right-click it.",
  "settings.language": "Language",
  "settings.close": "Close",
+
+ "tray.open": "Open Owlback",
+ "tray.quit": "Quit",
 
  "count.recordings.one": "{n} recording",
  "count.recordings.other": "{n} recordings",

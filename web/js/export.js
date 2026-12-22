@@ -51,13 +51,20 @@ function tellIfClosed(message) {
   if (!$('dexp').open) toast(message);
 }
 
+// While exporting, the dialog keeps showing the range being exported.
 function openDialog() {
-  if (!hasRecordings()) return;
-  const slot = currentSlot() ?? state.library.slots[0];
-  $('ea').value = toInput(state.clipStart ?? slot.start);
-  $('eb').value = toInput(state.clipEnd ?? slot.end);
-  if (!job) showMessages([]);
+  if (!job) {
+    if (!hasRecordings()) return;
+    const slot = currentSlot() ?? state.library.slots[0];
+    fillRange(state.clipStart ?? slot.start, state.clipEnd ?? slot.end);
+    showMessages([]);
+  }
   $('dexp').showModal();
+}
+
+function fillRange(start, end) {
+  $('ea').value = toInput(start);
+  $('eb').value = toInput(end);
 }
 
 async function exportClip(event) {
@@ -65,9 +72,22 @@ async function exportClip(event) {
   if (job) return;
   showMessages([]);
   $('ego').disabled = true;
-  try {
+  await follow(async () => {
     const clip = {start: fromInput($('ea').value), end: fromInput($('eb').value), cams: checkedCameras($('ecams'))};
-    job = (await postAboutLibrary('export', clip)).key;
+    return (await postAboutLibrary('export', clip)).key;
+  });
+}
+
+// One started by a window closed before it ended.
+export function resumeExport(running) {
+  fillRange(running.start, running.end);
+  follow(async () => running.key);
+}
+
+// start() gives the key of the export.
+async function follow(start) {
+  try {
+    job = await start();
     setBusy(true);
     const result = await followJob(job, status => showBar($('ebar'), status.progress));
     if (result.state === 'error') throw new Error(message(result.error));

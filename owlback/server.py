@@ -11,13 +11,14 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from owlback import audio, keep_awake, mp4
+from owlback import audio, browser_window, keep_awake, mp4
 from owlback.config import CONFIG_FILE, OLD_CONFIG_FILE, WEB_FOLDER, Settings
 from owlback.export import DOWNLOAD_FORMATS, Download, Export, save_picture
 from owlback.folder_picker import pick_folder
 from owlback.formats import dhfs
 from owlback.formats.base import SEGMENT_SECONDS, NoVideoError, RecordingError, describe, message
 from owlback.library import FolderLibrary
+from owlback.tray import Tray
 
 CONTENT_TYPES = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json'}
 MAX_BODY = 1 << 20
@@ -28,6 +29,7 @@ MAX_SCALE = 16
 HEARTBEAT = 2                   # seconds
 PLAYING_LEASE = 45              # the page tells again while it keeps playing
 STARTUP_TIMEOUT, CLOSED_TIMEOUT = 50, 10
+OPENING_TIMEOUT = 10            # a window that has not loaded by then is not coming
 
 
 class StaleLibraryError(RecordingError):
@@ -48,7 +50,9 @@ class App:
         self.scan = 0, 0            # files read and total, while a folder that takes long is being read
         self.jobs, self.jobs_lock = {}, threading.Lock()
         self.windows, self.windows_lock = 0, threading.Lock()
-        self.close_after, self.closing = time.monotonic() + STARTUP_TIMEOUT, False
+        self.close_after, self.closing, self.quitting = time.monotonic() + STARTUP_TIMEOUT, False, False
+        self.opening_until = 0.0    # while a window that was asked for has not loaded yet
+        self.tray = None            # only where there is a window to show again
         self.playing_until = 0.0
 
     # ------------------------------------------------ recordings
@@ -115,14 +119,19 @@ class App:
             job.start()
         return key
 
+    def running_job(self):
+        """The key of the job running, or None."""
+        return next((key for key, job in list(self.jobs.items()) if job.is_running()), None)
+
     def is_busy(self):
-        return any(job.is_running() for job in list(self.jobs.values()))
+        return self.running_job() is not None
 
     # ------------------------------------------------ preferences
 
     def change_settings(self, changes):
         self.settings.update(changes)
         self.settings.save(self.config)
+        self.update_tray()
 
     def set_playing(self, playing):
         self.playing_until = time.monotonic() + PLAYING_LEASE if playing else 0.0
@@ -137,17 +146,43 @@ class App:
 
     # ------------------------------------------------ lifetime
 
+    def window_opening(self):
+        self.opening_until = time.monotonic() + OPENING_TIMEOUT
+
+    def is_window_opening(self):
+        return time.monotonic() < self.opening_until
+
     def window_opened(self):
         with self.windows_lock:
             self.windows += 1
+            self.opening_until = 0.0
 
     def window_closed(self):
         with self.windows_lock:
             self.windows -= 1
             self.close_after = time.monotonic() + CLOSED_TIMEOUT
 
+    def stays_in_tray(self):
+        return self.tray is not None and self.settings.close_to_tray
+
+    def update_tray(self):
+        """The icon is there while closing the window leaves Owlback running."""
+        if self.stays_in_tray():
+            self.tray.show()
+        elif self.tray:
+            self.tray.hide()
+
+    def quit(self):
+        """Close even with a window open, stopping what is running."""
+        self.quitting = True
+        for job in list(self.jobs.values()):
+            job.cancel()
+
     def should_close(self):
-        return not self.windows and time.monotonic() > self.close_after and not self.is_busy()
+        if self.quitting:
+            return not self.is_busy()
+        return (not self.windows and time.monotonic() > self.close_after and not self.is_busy()
+                and not self.stays_in_tray())
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -289,6 +324,12 @@ class Handler(BaseHTTPRequestHandler):
     def get_job(self, query):
         self.reply_json(self.app.jobs[query['key']].status())
 
+    def get_running(self, _):
+        """The job running, if any, for a window opened after it started: it follows it too."""
+        key = self.app.running_job()
+        job = self.app.jobs.get(key)
+        self.reply_json({'key': key, 'kind': job.kind, **job.status()} if job else {})
+
     # ------------------------------------------------ POST
 
     def post_folder(self, data):
@@ -390,6 +431,7 @@ ROUTES = {
     ('GET', '/api/segment'): Handler.get_segment,
     ('GET', '/api/audio'): Handler.get_audio,
     ('GET', '/api/job'): Handler.get_job,
+    ('GET', '/api/running'): Handler.get_running,
     ('POST', '/api/folder'): Handler.post_folder,
     ('POST', '/api/destination'): Handler.post_destination,
     ('POST', '/api/settings'): Handler.post_settings,
@@ -416,17 +458,52 @@ def make_server(app):
 
 
 def close_when_unused(app, server):
-    """Stop once the window is closed and no job is running."""
+    """Stop once the window is closed and no job is running, or once quit is chosen in the tray."""
     while not app.should_close():
         time.sleep(HEARTBEAT)
     app.closing = True
     server.shutdown()
 
 
-def serve(folder=None, on_ready=print):
+def tray_labels(language):
+    """The tray's menu (open, quit), in the language of the page."""
+    with open(os.path.join(WEB_FOLDER, 'lang', f'{language}.json'), encoding='utf-8') as f:
+        texts = json.load(f)
+    return texts['tray.open'], texts['tray.quit']
+
+
+def make_tray(app, open_window):
+    """The icon that keeps Owlback running without its window: it shows the window again, or quits."""
+    def show_window():
+        # a double click asks twice, the second time before the window exists
+        if not browser_window.bring_to_front() and not app.is_window_opening():
+            open_window()
+
+    def quit_all():
+        app.quit()
+        browser_window.close_all()
+
+    return Tray(browser_window.ICON, lambda: tray_labels(app.settings.language), show_window, quit_all)
+
+
+def serve(folder=None, on_ready=print, tray=False):
+    """on_ready(address) opens the window. With tray, also whenever the tray is asked for the window."""
     app = App(folder)
     server = make_server(app)
+
+    def open_window():
+        app.window_opening()
+        loads = folder or app.library is not None       # what was open is shown again
+        on_ready(f'http://127.0.0.1:{server.server_port}/?k={app.token}' + ('&load=1' if loads else ''))
+
+    if tray:
+        app.tray = make_tray(app, open_window)
+        app.update_tray()
     threading.Thread(target=close_when_unused, args=(app, server), daemon=True).start()
     keep_awake.KeepAwake(app.awake_flags).start()
-    on_ready(f'http://127.0.0.1:{server.server_port}/?k={app.token}' + ('&load=1' if folder else ''))
-    server.serve_forever()
+    open_window()
+    try:
+        server.serve_forever()
+    finally:
+        if app.tray:
+            app.tray.hide()

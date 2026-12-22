@@ -83,7 +83,6 @@
   <label class="grow"><span data-t="export.end">Fim</span><input type="datetime-local" step="1" id="eb" required></label></div>
   <div class="row" id="ecams"></div>
   <div><p class="dim" data-t="dest.title">Salvar em</p><div class="row"><p class="grow" id="edest"></p><button type="button" id="echoose" data-t="dest.change">Alterar</button></div></div>
-  <p class="dim" data-t="export.note">Um arquivo por câmera, sem perda de qualidade na imagem e com o som que houver. O vídeo pode começar até cerca de 2 segundos antes do início marcado.</p>
   <progress id="ebar" max="1" value="0" hidden></progress>
   <div id="emsg" role="status"></div>
   <div class="row"><span class="grow"></span><button type="button" id="ecancel" hidden data-t="export.cancel">Cancelar exportação</button><button type="button" data-close data-t="export.close">Fechar</button><button class="main" id="ego" data-t="export.go">Exportar</button></div>
@@ -118,6 +117,8 @@
   <div><label class="chk"><input type="checkbox" id="cawake"><span data-t="settings.keepAwake">Impedir a suspensão do PC durante downloads e exportações</span></label>
   <label class="chk note"><input type="checkbox" id="cplaying"><span data-t="settings.keepAwakePlaying">Também durante a reprodução, com a tela ligada</span></label>
   <p class="dim note" data-t="settings.keepAwakeNote">Fechar a tampa do notebook ou mandar suspender continua funcionando.</p></div>
+  <div><label class="chk"><input type="checkbox" id="ctray"><span data-t="settings.closeToTray">Ao fechar, manter o Owlback rodando na bandeja do sistema</span></label>
+  <p class="dim note" data-t="settings.closeToTrayNote">Clique no ícone perto do relógio para abrir a janela de novo. Para sair, use o botão direito.</p></div>
   <label class="lang"><span data-t="settings.language">Idioma</span><select id="clang"></select></label>
   <div class="row"><span class="grow"></span><button class="main" value="ok" data-t="settings.close">Fechar</button></div>
 </form></dialog>

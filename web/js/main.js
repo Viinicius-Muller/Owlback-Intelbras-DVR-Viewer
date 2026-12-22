@@ -1,8 +1,8 @@
 // Starts every part of the page and connects the buttons and the keyboard.
-import {address} from './api.js';
+import {address, get} from './api.js';
 import {$} from './dom.js';
-import {startDownload} from './download.js';
-import {startExport} from './export.js';
+import {resumeDownload, startDownload} from './download.js';
+import {resumeExport, startExport} from './export.js';
 import {startFilters} from './filters.js';
 import {startGoTo} from './goto.js';
 import {loadLanguage} from './i18n.js';
@@ -25,6 +25,14 @@ function changeLanguage() {
     url.searchParams.set('load', '1');
   }
   location.replace(url);
+}
+
+// A download or export started by a window that was closed before it ended: shown here too.
+const RESUME = {download: resumeDownload, export: resumeExport};
+
+async function resumeJob() {
+  const running = await get('running').catch(() => ({}));
+  RESUME[running.kind]?.(running);
 }
 
 function toggleFullScreen() {
@@ -99,6 +107,7 @@ startFilters();
 startGoTo();
 startExport();
 startDownload();
+resumeJob();
 startLibrary();
 new EventSource(address('alive'));      // the server stops when this connection ends
 if (new URLSearchParams(location.search).has('load')) loadInitialFolder();
