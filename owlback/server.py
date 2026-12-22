@@ -79,21 +79,23 @@ class App:
         return library
 
     def open_folder(self, folder):
-        self.library = self.read_folder(folder)
+        with self.scan_lock:
+            self.library = self.read_folder(folder)
         self.settings.folder = folder
         self.settings.save(self.config)
 
     def open_card(self):
         """Open the recorder card. With more than one, switch between them."""
-        cards = dhfs.find_cards()
-        if not cards:
-            raise RecordingError('no_card')
-        current = getattr(self.library, 'drive', None)
-        following = (cards.index(current) + 1) % len(cards) if current in cards else 0
-        drive = cards[following]
-        # an older recorder card holds numbered files, read as a folder
-        self.library = dhfs.CardLibrary(drive) if dhfs.is_card(drive) else self.read_folder(drive + '\\', drive)
-        return self.library
+        with self.scan_lock:        # one reading at a time, even after two clicks
+            cards = dhfs.find_cards()
+            if not cards:
+                raise RecordingError('no_card')
+            current = getattr(self.library, 'drive', None)
+            following = (cards.index(current) + 1) % len(cards) if current in cards else 0
+            drive = cards[following]
+            # an older recorder card holds numbered files, read as a folder
+            self.library = dhfs.CardLibrary(drive) if dhfs.is_card(drive) else self.read_folder(drive + '\\', drive)
+            return self.library
 
     def destination(self):
         if not os.path.isdir(self.settings.dest):

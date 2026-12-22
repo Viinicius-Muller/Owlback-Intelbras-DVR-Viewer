@@ -15,7 +15,7 @@ from typing import NamedTuple
 from owlback.formats import block_volume
 from owlback.formats.base import RecordingError
 from owlback.formats.dhav import (HEADER_SIZE, TRAILER_SIZE, DhavSource, is_trailer, parse_header, unpack_date)
-from owlback.formats.extents import SECTOR, Extent, cut_extents, read_at
+from owlback.formats.extents import SECTOR, Extent, cut_extents, device_path, read_at
 from owlback.formats.hourly import HourRecording, Video, join_by_hour
 from owlback.library import Library
 from owlback.timestamps import DAY, format_stamp
@@ -70,10 +70,6 @@ def is_card(drive):
         return read_at(device_path(drive), 0, len(MAGIC)) == MAGIC
     except OSError:
         return False            # empty reader or disk without permission
-
-
-def device_path(drive):
-    return '\\\\.\\' + drive
 
 
 # ---------------------------------------------------------------- index

@@ -40,7 +40,7 @@ Os dois testes de cartão usaram o mesmo cartão de 128 GB, cheio de gravações
 **Cartão SD**
 
 - Lê o formato próprio do cartão do gravador (DHFS 4.1), que o Windows não reconhece
-- Lê o cartão de gravadores mais antigos, como o MVD 3204 GW, com arquivos ocultos e sem extensão (`0001`, `0002`…), em segundos pelo índice do próprio gravador
+- Lê o cartão de gravadores mais antigos, como o MVD 3204 GW, com arquivos ocultos e sem extensão (`0001`, `0002`…), pelo índice do próprio gravador, lido direto do cartão: alguns segundos na primeira vez (7 s num cartão de 64 GB) e cerca de um segundo depois
 - Mostra as transmissões secundárias (baixa resolução) como câmeras separadas
 
 **Salvar vídeos**
@@ -78,7 +78,7 @@ O cartão usa o sistema de arquivos do próprio gravador (`rmfs4.0`), dividido e
 
 | Dado | Owlback |
 |---|---|
-| Índice do gravador, com o cabeçalho de todos os blocos | Lido: o cartão abre em segundos, e o Owlback percebe quando o gravador gravou algo novo. Gravações que o gravador deixou fora do índice, mas que ainda estão no cartão, também são encontradas e mostradas |
+| Índice do gravador, com o cabeçalho de todos os blocos | Lido: o cartão abre em alguns segundos na primeira vez e em cerca de um segundo depois, e o Owlback percebe quando o gravador gravou algo novo. Gravações que o gravador deixou fora do índice, mas que ainda estão no cartão, também são encontradas e mostradas |
 | Vídeo H.264 (1280 × 720 no cartão testado) | Reproduzido, e salvo em `.mp4` sem recodificar ou no formato original (`.264`) |
 | Som (IMA ADPCM, nas câmeras com microfone) | Reproduzido, e salvo em AAC no `.mp4` |
 | Marcas de evento dentro de uma gravação | Reconhecidas, para não dividirem a gravação |
@@ -118,7 +118,7 @@ Nos dois casos, as configurações ficam em `%LOCALAPPDATA%\Owlback`.
 
 ## Como usar
 
-**Abrir uma pasta:** clique em **Abrir pasta** e escolha a pasta com os arquivos `.dav` ou `.264`. As subpastas são incluídas. Depois, escolha um dia e um horário na lista. Uma pasta com arquivos numerados (`0001.dav`…) abre em segundos quando tem o índice do gravador, como as cópias de um cartão inteiro; senão, pode levar alguns minutos na primeira vez, com o progresso na tela.
+**Abrir uma pasta:** clique em **Abrir pasta** e escolha a pasta com os arquivos `.dav` ou `.264`. As subpastas são incluídas. Depois, escolha um dia e um horário na lista. Uma pasta com arquivos numerados (`0001.dav`…) abre bem mais rápido quando tem o índice do gravador, como as cópias de um cartão inteiro: menos de um minuto na primeira vez e cerca de um segundo depois. Senão, pode levar alguns minutos na primeira vez, com o progresso na tela.
 
 **Abrir um cartão SD:** conecte o cartão e clique em **Carregar Cartão SD**. Também funciona com o cartão do MVD 3204 GW, cujos arquivos o Windows mostra como ocultos: não é preciso exibi-los nem renomeá-los.
 

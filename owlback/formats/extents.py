@@ -77,6 +77,11 @@ def round_up(n, multiple):
     return -(-n // multiple) * multiple
 
 
+def device_path(drive):
+    """The device of a drive such as 'E:', to read the disk itself."""
+    return '\\\\.\\' + drive
+
+
 def open_source(source_class, extents):
     """The FrameSource of a video spread over these pieces."""
     raw = Extents(extents)
@@ -84,7 +89,12 @@ def open_source(source_class, extents):
 
 
 def read_at(path, offset, size):
-    with io.BufferedReader(Extents([Extent(path, offset, size)])) as f:
+    return read_extents([Extent(path, offset, size)])
+
+
+def read_extents(extents):
+    """The bytes of these pieces, one after the other. Each file is opened once."""
+    with io.BufferedReader(Extents(extents)) as f:
         return f.read()
 
 

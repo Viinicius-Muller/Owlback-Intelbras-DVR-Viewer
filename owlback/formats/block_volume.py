@@ -11,7 +11,12 @@ The first block of 0001 is the index of the volume (file system "rmfs4.0"): a
 copy of the header of every block, in order. Reading it takes one read instead
 of one for each block, which on a card is two minutes. The index leaves out some
 recordings, hours long, that are still on the disk, so the blocks it does not
-list as video are read one by one.
+list as video are read one by one. On a card, where the recorder may write there
+without changing its index or the dates of its files, those headers also tell
+whether the saved index of the folder is still valid.
+
+Every read goes through `locate`, which says where the bytes of a piece of a
+file are: in the file itself, or, on a card, straight on its device.
 """
 import hashlib
 import os
@@ -21,11 +26,13 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import partial
 from itertools import groupby
+from operator import itemgetter
 from typing import NamedTuple
 
 from owlback.formats.dcframes import DcSource, pack_seconds
-from owlback.formats.extents import Extent, open_source
+from owlback.formats.extents import Extent, open_source, read_extents
 from owlback.formats.hourly import Video
 
 FILE_NAME = re.compile(r'^(\d+)(?:\.dav)?$', re.I)
@@ -40,6 +47,7 @@ PARALLEL_READS = 32             # the disk reorders them and wastes less time mo
 SIGNATURE, SIGNATURE_AT = b'rmfs4.0', 0xA0      # in the index
 INDEX_AT = 0x1820               # entry of block 0 in the index
 INDEX_CHECKS = 8                # entries compared with their blocks before the index is trusted
+CARD_CHECKS = 4                 # files whose blocks are compared before a card's device is read
 
 
 class Block(NamedTuple):
@@ -61,6 +69,16 @@ class BlockVideo(Video):
     extension = '.264'          # the joined frames are the content of a .264 file
 
 
+def same_place(extent):
+    """Where to read a piece of a file: in the file itself."""
+    return [extent]
+
+
+def places_to_try(locate):
+    """Where to read, in order: the card's device, then the file itself if the device fails there."""
+    return [locate] if locate is same_place else [locate, same_place]
+
+
 def is_numbered(name, size):
     return bool(FILE_NAME.match(name)) and size > 0 and size % BLOCK_SIZE == 0
 
@@ -80,49 +98,65 @@ def parse_block(header, path='', offset=0):
     return Block(sequence, date, camera + 1, recording, event, index, path, offset)
 
 
-def read_blocks(path):
-    """The video blocks of one file, or None if it cannot be read."""
-    blocks = []
-    try:
-        with open(path, 'rb', buffering=0) as f:
-            for offset in range(0, os.path.getsize(path) - BLOCK_SIZE + 1, BLOCK_SIZE):
-                f.seek(offset)
-                blocks.append(parse_block(f.read(HEADER.size), path, offset))
-    except OSError:
-        return None
-    return [block for block in blocks if block]
-
-
-def read_videos(paths, progress=lambda done, total: None, index=None):
+def read_videos(paths, progress=lambda done, total: None, survey=None, locate=same_place):
     """(every video held by the files of one folder, files that could not be read)
 
-    index: the VolumeIndex of the files, if they have one.
+    survey: the Survey of the files, if their index can be used.
+    progress: called as headers are read, unless there is a survey, then again as blocks are joined.
     """
-    pool = ThreadPoolExecutor(PARALLEL_READS)
-    try:
-        found = read_index(index, pool) if index else None
-        blocks, unreadable = found or scan_blocks(paths, pool, progress)
-        if not found:
-            progress = lambda done, total: None     # the files were the progress
+    with reading_pool() as pool:
+        if survey:
+            blocks, unreadable = survey.blocks, list(survey.unreadable)
+        else:
+            blocks, unreadable = scan_blocks(paths, pool, progress, locate)
         runs, videos = find_runs(blocks), []
-        for done, (video, failed) in enumerate(pool.map(try_join, runs), 1):
+        for done, (video, failed) in enumerate(pool.map(partial(try_join, locate=locate), runs), 1):
             videos += [video] if video else []
             if failed and failed not in unreadable:
                 unreadable.append(failed)
             progress(done, len(runs))
         return videos, unreadable
+
+
+@contextmanager
+def reading_pool():
+    """Threads for many reads at once. When the reading stops halfway, the pending ones are dropped."""
+    pool = ThreadPoolExecutor(PARALLEL_READS)
+    try:
+        yield pool
     finally:
         pool.shutdown(cancel_futures=True)
 
 
-def scan_blocks(paths, pool, progress):
+def scan_blocks(paths, pool, progress, locate):
     """(video blocks, files that could not be read), from the header of every block."""
-    blocks, unreadable = [], []
-    for done, (path, found) in enumerate(zip(paths, pool.map(read_blocks, paths)), 1):
-        if found is None:
-            unreadable.append(path)
-        blocks += found or []
-        progress(done, len(paths))
+    places = [(path, offset) for path in paths for offset in block_offsets(path)]
+    return video_blocks(places, read_places(places, pool, progress, locate))
+
+
+def check_places(paths):
+    """(path, offset) of the first and the last block of a few files spread over the volume."""
+    step = max(1, len(paths) // CARD_CHECKS)
+    return [(path, offset) for path in paths[step // 2::step] for offset in (0, block_offsets(path)[-1])]
+
+
+def block_offsets(path):
+    """Where the blocks of a file start. A file whose size cannot be read is tried once, to be reported."""
+    try:
+        return range(0, os.path.getsize(path) - BLOCK_SIZE + 1, BLOCK_SIZE)
+    except OSError:
+        return [0]
+
+
+def video_blocks(places, headers):
+    """(video blocks among the headers of these places, files whose headers could not be read)
+
+    Nothing comes from a file that cannot be read: the rest of it may be gone too.
+    """
+    unreadable = list(dict.fromkeys(path for (path, _), header in zip(places, headers) if header is None))
+    lost = set(unreadable)
+    blocks = [block for (path, offset), header in zip(places, headers)
+              if header and path not in lost and (block := parse_block(header, path, offset))]
     return blocks, unreadable
 
 
@@ -132,8 +166,34 @@ class VolumeIndex(NamedTuple):
     paths: list
 
     def digest(self):
-        """Changes whenever the recorder writes, which the dates of its files do not."""
+        """Changes whenever the recorder updates its index, which the dates of its files do not."""
         return hashlib.sha256(self.data).hexdigest()
+
+
+class Survey(NamedTuple):
+    """The video blocks of a volume, found through its index, before they are joined."""
+    blocks: list
+    unreadable: list            # files that could not be read
+    digest: str                 # changes whenever the recorder writes, even outside the index
+
+
+def survey(index, progress=lambda done, total: None, locate=same_place):
+    """The Survey of a volume, or None if its index cannot be trusted.
+
+    progress: called as the headers of the blocks the index does not list are read.
+    """
+    if not (found := read_index(index, locate)):
+        return None
+    listed, unlisted = found
+    with reading_pool() as pool:
+        headers = read_places(unlisted, pool, progress, locate)
+    more, unreadable = video_blocks(unlisted, headers)
+    lost = set(unreadable)
+    blocks = [block for block in listed if block.path not in lost] + more
+    seen = hashlib.sha256(index.data)
+    for header in headers:
+        seen.update((header or b'').ljust(HEADER.size, b'\0'))
+    return Survey(blocks, unreadable, seen.hexdigest())
 
 
 def has_signature(data):
@@ -169,10 +229,10 @@ def has_index(folder):
     return False
 
 
-def read_index(index, pool):
-    """(video blocks, files that could not be read), or None if the index cannot be trusted.
+def read_index(index, locate=same_place):
+    """(blocks it lists as video, (path, offset) of the others), or None if it cannot be trusted.
 
-    The blocks the index lists as video, and those found in the blocks it does not.
+    The others are read too: they can hold recordings left out of the index.
     """
     try:
         places = [(path, offset) for path in index.paths
@@ -185,38 +245,50 @@ def read_index(index, pool):
               for at, (path, offset) in zip(range(INDEX_AT, len(index.data), HEADER.size), places)]
     blocks = [block for block in listed if block]
     # none at all: the entries are elsewhere, in a layout not seen so far
-    if not blocks or not agrees(blocks):
+    if not blocks or not agrees(blocks, locate):
         return None
-    unlisted, unreadable = read_places([place for place, block in zip(places, listed) if not block], pool)
-    return blocks + unlisted, unreadable
+    return blocks, [place for place, block in zip(places, listed) if not block]
 
 
-def read_places(places, pool):
-    """(video blocks at these (path, offset), files that could not be read)"""
-    blocks, unreadable = [], []
-    for (path, offset), header in zip(places, pool.map(read_header, places)):
-        if header is None:
-            unreadable += [] if path in unreadable else [path]
-        elif block := parse_block(header, path, offset):
-            blocks.append(block)
-    return blocks, unreadable
+def read_places(places, pool, progress, locate):
+    """The header of the block at each (path, offset), or None where it cannot be read.
+
+    progress: called as each file is read.
+    """
+    files = [(path, [offset for _, offset in own]) for path, own in groupby(places, key=itemgetter(0))]
+    headers = []
+    for done, found in enumerate(pool.map(partial(read_headers, locate=locate), files), 1):
+        headers += found
+        progress(done, len(files))
+    return headers
 
 
-def read_header(place):
+def read_headers(file, locate=same_place):
+    """The headers of the blocks at these offsets of one (path, [offset]); all None if it cannot be read.
+
+    They are read together, so that the file is opened once: over a network,
+    opening it costs more than reading a header.
+    """
+    path, offsets = file
+    for where in places_to_try(locate):
+        try:
+            data = read_extents([piece for offset in offsets for piece in where(Extent(path, offset, HEADER.size))])
+        except OSError:
+            continue
+        return [data[at:at + HEADER.size] for at in range(0, len(offsets) * HEADER.size, HEADER.size)]
+    return [None] * len(offsets)
+
+
+def read_header(place, locate=same_place):
     """The header of the block at this (path, offset), or None if it cannot be read."""
     path, offset = place
-    try:
-        with open(path, 'rb', buffering=0) as f:
-            f.seek(offset)
-            return f.read(HEADER.size)
-    except OSError:
-        return None
+    return read_headers((path, [offset]), locate)[0]
 
 
-def agrees(blocks):
+def agrees(blocks, locate=same_place):
     """Do the headers of a few blocks, spread over the disk, say the same as the index?"""
     step = max(1, len(blocks) // INDEX_CHECKS)
-    return all(parse_block(read_header((b.path, b.offset)) or b'', b.path, b.offset) == b
+    return all(parse_block(read_header((b.path, b.offset), locate) or b'', b.path, b.offset) == b
                for b in blocks[step // 2::step])
 
 
@@ -249,24 +321,27 @@ def find_runs(blocks):
     return runs
 
 
-def try_join(run):
+def try_join(run, locate=same_place):
     """(the BlockVideo of the run or None, the file that could not be read or None)"""
-    try:
-        return join_blocks(run), None
-    except OSError as error:
-        return None, error.filename
+    for where in places_to_try(locate):
+        try:
+            return join_blocks(run, where), None
+        except OSError as error:
+            failed = error.filename
+    return None, failed
 
 
-def join_blocks(run):
+def join_blocks(run, locate=same_place):
     """The BlockVideo of these blocks, from the first key frame to the last whole frame.
 
     A block can be reserved and never written, and the last one ends with whatever
-    was there before. Both hold frames of old recordings.
+    was there before. Both hold frames of old recordings. The video points to the
+    files, wherever its frames were read from.
     """
     run, first, last = list(run), None, None
-    while run and not (first := find_first_frame(run[0])):
+    while run and not (first := find_first_frame(run[0], locate)):
         del run[0]
-    while run and not (last := find_last_frame(run[-1])):
+    while run and not (last := find_last_frame(run[-1], locate)):
         del run[-1]
     if not run:
         return None
@@ -287,24 +362,24 @@ def belongs_to(frame, block, date):
 
 
 @contextmanager
-def open_block(block):
+def open_block(block, locate):
     """The frames of one block. A failure to read names its file."""
     try:
-        with open_source(DcSource, [block.data()]) as source:
+        with open_source(DcSource, locate(block.data())) as source:
             yield source
     except OSError as error:
         raise OSError(error.errno, error.strerror, block.path) from error
 
 
-def find_first_frame(block):
-    with open_block(block) as source:
+def find_first_frame(block, locate=same_place):
+    with open_block(block, locate) as source:
         return first_frame_of(source, block)
 
 
-def find_last_frame(block):
+def find_last_frame(block, locate=same_place):
     """The last one followed by another. The one after it may be half written, with old data in the rest."""
     last = None
-    with open_block(block) as source:
+    with open_block(block, locate) as source:
         frame = first_frame_of(source, block)
         while frame and belongs_to(frame, block, (last or frame).date) and source.is_intact(frame):
             last, frame = frame, source.frame_at(frame.end)

@@ -40,7 +40,7 @@ Both card tests used the same 128 GB card, full of Intelbras recordings. These a
 **SD card**
 
 - Reads the recorder's own card format (DHFS 4.1), which Windows does not recognise
-- Reads the card of older recorders such as the MVD 3204 GW, with hidden files without extension (`0001`, `0002`…), in seconds through the recorder's own index
+- Reads the card of older recorders such as the MVD 3204 GW, with hidden files without extension (`0001`, `0002`…), through the recorder's own index, read straight from the card: a few seconds the first time (7 s for a 64 GB card), then about a second
 - Shows the secondary (low-resolution) streams as separate cameras
 
 **Saving**
@@ -78,7 +78,7 @@ The card holds the recorder's own file system (`rmfs4.0`), spread over files of 
 
 | Data | Owlback |
 |---|---|
-| Recorder's index, with the header of every block | Read: the card opens in seconds, and Owlback notices when the recorder has written to it. Recordings the recorder left out of its index, still on the card, are found and shown too |
+| Recorder's index, with the header of every block | Read: the card opens in a few seconds the first time and in about a second after that, and Owlback notices when the recorder has written to it. Recordings the recorder left out of its index, still on the card, are found and shown too |
 | H.264 video (1280 × 720 on the card tested) | Played, and saved as `.mp4` without re-encoding or in the original format (`.264`) |
 | Sound (IMA ADPCM, on the cameras with a microphone) | Played, and saved as AAC in the `.mp4` |
 | Event marks inside a recording | Recognised, so that they do not split the recording |
@@ -120,7 +120,7 @@ Either way, settings are kept in `%LOCALAPPDATA%\Owlback`.
 
 The interface starts in Portuguese. To change to English, click the gear at the bottom right (**Configurações**, Settings) and choose **English**. The button names below are the English ones.
 
-**Open a folder:** click **Open folder** and choose the folder with the `.dav` or `.264` files. Subfolders are included. Then pick a day and a time in the list. A folder with numbered files (`0001.dav`…) opens in seconds when it holds the recorder's index, as copies of a whole card do; otherwise it can take a few minutes the first time, with the progress on the screen.
+**Open a folder:** click **Open folder** and choose the folder with the `.dav` or `.264` files. Subfolders are included. Then pick a day and a time in the list. A folder with numbered files (`0001.dav`…) opens much faster when it holds the recorder's index, as copies of a whole card do: under a minute the first time, then in about a second. Otherwise it can take a few minutes the first time, with the progress on the screen.
 
 **Open an SD card:** connect the card and click **Load SD card**. This also works with the card of an MVD 3204 GW, whose files Windows shows as hidden: there is no need to show them or to rename them.
 

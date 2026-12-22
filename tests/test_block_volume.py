@@ -5,8 +5,9 @@ from unittest import mock
 
 from owlback import index_cache
 from owlback.export import Download
-from owlback.formats import block_volume
+from owlback.formats import block_volume, fat32
 from owlback.formats.base import RecordingError
+from owlback.formats.extents import Extent
 from owlback.library import UNREADABLE, FolderLibrary
 from support import FolderTestCase, read_all, read_file
 from synthetic import (FPS, START, VOLUME_BLOCK, Video, volume_block, volume_blocks, write_card_volume,
@@ -21,9 +22,11 @@ class VolumeTestCase(FolderTestCase):
         super().setUp()
         cache = tempfile.TemporaryDirectory()
         self.addCleanup(cache.cleanup)
-        patch = mock.patch.object(index_cache, 'CACHE_FOLDER', cache.name)
-        patch.start()
-        self.addCleanup(patch.stop)
+        self.cache = cache.name
+        for patch in (mock.patch.object(index_cache, 'CACHE_FOLDER', cache.name),
+                      mock.patch.object(fat32, 'read_card', return_value=None)):     # not the cards of this computer
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def count_frames(self, recording):
         with recording.open() as source:
@@ -110,9 +113,9 @@ class BlockVolumeTest(VolumeTestCase):
 
     def test_unreadable_file_is_listed_and_tried_again(self):
         blocks = volume_blocks(Video(filler=HEAVY), 1)
-        original = block_volume.read_blocks
-        with mock.patch.object(block_volume, 'read_blocks',
-                               lambda path: None if path.endswith('0001.dav') else original(path)):
+        original = block_volume.read_headers
+        with mock.patch.object(block_volume, 'read_headers', lambda file, locate: [None] * len(file[1])
+                               if file[0].endswith('0001.dav') else original(file, locate)):
             library = self.library(blocks)
         self.assertEqual(library.unsupported, {(UNREADABLE, ''): ['0001.dav']})
         self.assertEqual(self.count_frames(FolderLibrary(self.source).recordings[0]), WHOLE)
@@ -120,7 +123,7 @@ class BlockVolumeTest(VolumeTestCase):
     def test_progress_and_stopping(self):
         blocks, seen = volume_blocks(Video(filler=HEAVY), 1), []
         self.library(blocks, progress=lambda *state: seen.append(state))
-        self.assertEqual(seen, [(1, 2), (2, 2)])
+        self.assertEqual(seen, [(1, 2), (2, 2), (1, 1)])        # the files, then the recording
 
         def stop(done, total):
             raise RecordingError('closed')
@@ -139,7 +142,7 @@ class CardVolumeTest(VolumeTestCase):
     def test_read_through_the_index(self):
         one, two = (volume_blocks(Video(channel=c, filler=HEAVY), recording=c) for c in (1, 2))
         blocks = [two[1], one[2], one[0], two[2], two[0], one[1]] + one[3:] + two[3:]
-        with mock.patch.object(block_volume, 'read_blocks', side_effect=AssertionError):
+        with mock.patch.object(block_volume, 'scan_blocks', side_effect=AssertionError):
             library = self.card(blocks)
         self.assertTrue(block_volume.has_index(self.source))
         self.assertEqual([(r.channel, r.start - START, r.end - START) for r in library.recordings],
@@ -186,6 +189,34 @@ class CardVolumeTest(VolumeTestCase):
         self.assertEqual(library.unsupported[UNREADABLE, ''], ['0002'])
         self.assertEqual(self.count_frames(FolderLibrary(self.source).recordings[0]), WHOLE)
 
+    def test_unreadable_file_gives_no_block(self):
+        """Not even the blocks the index lists, as when every header is read."""
+        blocks = volume_blocks(Video(filler=HEAVY), 1)
+        original = block_volume.read_headers
+        damaged = lambda file: file[0].endswith('0002') and VOLUME_BLOCK in file[1]     # its free block
+        with mock.patch.object(block_volume, 'read_headers', lambda file, locate: [None] * len(file[1])
+                               if damaged(file) else original(file, locate)):
+            write_card_volume(self.source, blocks + [bytes(VOLUME_BLOCK)], per_file=3)
+            library = FolderLibrary(self.source)
+        self.assertEqual(library.unsupported[UNREADABLE, ''], ['0002'])
+        recording, = library.recordings
+        self.assertEqual({os.path.basename(e.path) for piece in recording.pieces for e in piece.video.extents},
+                         {'0001'})
+
+    def test_progress_and_stopping(self):
+        one, two = (volume_blocks(Video(channel=c, filler=HEAVY), recording=c) for c in (1, 2))
+        write_card_volume(self.source, one + two, listed=one + [bytes(VOLUME_BLOCK)] * len(two))
+
+        def stop(done, total):
+            raise RecordingError('closed')
+        with self.assertRaises(RecordingError):
+            FolderLibrary(self.source, stop)
+        seen = []
+        FolderLibrary(self.source, lambda *state: seen.append(state))
+        files = len(seen) - 2                       # with blocks left out of the index, then the recordings
+        self.assertGreater(files, 1)
+        self.assertEqual(seen, [(n, files) for n in range(1, files + 1)] + [(1, 2), (2, 2)])
+
     def test_event_changes_in_the_middle(self):
         video = Video(filler=HEAVY)
         blocks = [with_event(block, event) for block, event in zip(volume_blocks(video, 1), (1, 5, 142, 7))]
@@ -203,10 +234,96 @@ class CardVolumeTest(VolumeTestCase):
             os.utime(os.path.join(self.source, name), ns=(date, date))
         self.assertEqual([r.channel for r in FolderLibrary(self.source).recordings], [2])
 
+    def test_new_recording_left_out_of_the_index(self):
+        """Written where the index says the blocks are free: the index stays the same."""
+        for how, card, drive in (('with the card button', None, 'E:'), ('as a folder', 'E:', None)):
+            with self.subTest(how), tempfile.TemporaryDirectory() as folder, \
+                    mock.patch('owlback.library.card_drive', return_value=card):
+                self.check_new_recording(folder, drive)
+
+    def check_new_recording(self, folder, drive):
+        one, two = (volume_blocks(Video(channel=c, filler=HEAVY), recording=c) for c in (1, 2))
+        listed, free = one + [bytes(VOLUME_BLOCK)] * len(two), [bytes(VOLUME_BLOCK)] * len(two)
+        write_card_volume(folder, one + free, listed=listed)
+        self.assertEqual([r.channel for r in FolderLibrary(folder, drive=drive).recordings], [1])
+        with mock.patch.object(block_volume, 'read_videos', side_effect=AssertionError):
+            self.assertEqual([r.channel for r in FolderLibrary(folder, drive=drive).recordings], [1])
+        dates = {name: os.stat(os.path.join(folder, name)).st_mtime_ns for name in os.listdir(folder)}
+        for name in dates:
+            os.remove(os.path.join(folder, name))
+        write_card_volume(folder, one + two, listed=listed)
+        for name, date in dates.items():
+            os.utime(os.path.join(folder, name), ns=(date, date))
+        self.assertEqual([r.channel for r in FolderLibrary(folder, drive=drive).recordings], [1, 2])
+
+    def test_card_without_a_trusted_index_is_not_saved(self):
+        """Nothing would show that the saved index is out of date."""
+        blocks = volume_blocks(Video(channel=1, filler=HEAVY), 1)
+        other = volume_blocks(Video(channel=2, filler=HEAVY), 2)
+        write_card_volume(self.source, blocks, listed=other[:len(blocks)])
+        recording, = FolderLibrary(self.source, drive='E:').recordings
+        self.assertEqual((recording.channel, os.listdir(self.cache)), (1, []))
+
+    def test_copy_opens_again_without_reading_the_blocks(self):
+        """Out of a card, its files change dates when they change: the saved index is enough."""
+        one, two = (volume_blocks(Video(channel=c, filler=HEAVY), recording=c) for c in (1, 2))
+        before = [r.channel for r in self.card(one + two, listed=one + [bytes(VOLUME_BLOCK)] * len(two)).recordings]
+        with mock.patch.object(block_volume, 'read_headers', side_effect=AssertionError):
+            self.assertEqual([r.channel for r in FolderLibrary(self.source).recordings], before)
+
+    def test_card_read_from_its_device(self):
+        """Windows takes long to open each file of a card: its device is read instead."""
+        one, two = (volume_blocks(Video(channel=c, filler=HEAVY), recording=c) for c in (1, 2))
+        write_card_volume(self.source, one + two, listed=one + [bytes(VOLUME_BLOCK)] * len(two))
+        expected = [(r.channel, r.start, r.end) for r in FolderLibrary(self.source).recordings]
+        card = device_copy(self.source, os.path.join(self.dest, 'device'))
+        spy = mock.patch.object(fat32.CardFiles, 'locate', autospec=True, side_effect=fat32.CardFiles.locate)
+        with mock.patch.object(fat32, 'read_card', return_value=card), spy as locate:
+            library = FolderLibrary(self.source, drive='E:')
+        self.assertEqual([(r.channel, r.start, r.end) for r in library.recordings], expected)
+        self.assertTrue(any(extent.path.endswith('device') for call in locate.call_args_list
+                            for extent in fat32.CardFiles.locate(*call.args)))
+        for recording in library.recordings:
+            self.assertEqual(self.count_frames(recording), WHOLE)
+
+    def test_device_that_fails_gives_way_to_the_file(self):
+        """A part of the card that its device cannot read, but Windows can, is read from the file."""
+        write_card_volume(self.source, volume_blocks(Video(filler=HEAVY), 1))
+        paths = sorted(os.path.join(self.source, name) for name in os.listdir(self.source))
+        missing = os.path.join(self.dest, 'missing')
+        broken = lambda extent: [Extent(missing, extent.offset, extent.length)]
+        found = block_volume.survey(block_volume.find_index(paths), locate=broken)
+        (video,), unreadable = block_volume.read_videos(paths, survey=found, locate=broken)
+        self.assertEqual(unreadable, [])
+        self.assertTrue(all(extent.path in paths for extent in video.extents))
+
+    def test_device_that_disagrees_is_not_used(self):
+        write_card_volume(self.source, volume_blocks(Video(filler=HEAVY), 1))
+        card = device_copy(self.source, os.path.join(self.dest, 'device'), shift=512)
+        with mock.patch.object(fat32, 'read_card', return_value=card):
+            recording, = FolderLibrary(self.source, drive='E:').recordings     # none, if read from there
+        self.assertEqual(self.count_frames(recording), WHOLE)
+
     def test_card_name(self):
         write_card_volume(self.source, volume_blocks(Video(filler=HEAVY), 1))
         self.assertEqual(FolderLibrary(self.source, drive='E:').to_json()['card'], 'E:')
         self.assertNotIn('card', FolderLibrary(self.source).to_json())
+
+
+def device_copy(folder, device, shift=0):
+    """CardFiles that read the files of a folder from one file that holds them all, as a card's device does.
+
+    shift: how far from the right place they read.
+    """
+    files, offset = {}, 0
+    with open(device, 'wb') as f:
+        for name in sorted(os.listdir(folder)):
+            data = read_file(os.path.join(folder, name))
+            f.write(data)
+            files[os.path.normcase(os.path.join(folder, name))] = [Extent(device, offset + shift, len(data))]
+            offset += len(data)
+        f.write(bytes(shift))
+    return fat32.CardFiles(files)
 
 
 def with_event(block, event):
