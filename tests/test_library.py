@@ -1,8 +1,9 @@
 import os
+import unittest
 from unittest import mock
 
 from owlback.formats.base import message
-from owlback.library import COMMON, EMPTY, MAX_LISTED, UNKNOWN, UNREADABLE, FolderLibrary
+from owlback.library import COMMON, EMPTY, MAX_LISTED, UNKNOWN, UNREADABLE, FolderLibrary, Stages
 from support import FolderTestCase
 from synthetic import START, Video
 
@@ -53,6 +54,13 @@ class FolderLibraryTest(FolderTestCase):
         with mock.patch('owlback.formats.dhav.describe_content', side_effect=OSError):
             self.assertEqual(list(FolderLibrary(self.source).unsupported), [(UNREADABLE, '')])
 
+    def test_progress_of_files_read_one_by_one(self):
+        for name in ('a.264', 'b.264', 'c.264'):
+            self.touch(name, b'x')
+        seen = []
+        FolderLibrary(self.source, lambda *state: seen.append(state))
+        self.assertEqual(seen, [(1, 3), (2, 3), (3, 3)])
+
     def test_long_lists_are_cut(self):
         for i in range(MAX_LISTED + 5):
             self.touch(f'{i}.264', b'x')
@@ -69,3 +77,19 @@ class FolderLibraryTest(FolderTestCase):
                           'Canal1_ABC-1D23_20260310080100_20260310080129'])
         self.assertEqual(library.former_paths(library.recordings[0], 'n'),
                          [os.path.join('ABC-1D23', '2026-03-10', 'n')])
+
+
+class StagesTest(unittest.TestCase):
+    def test_never_goes_back(self):
+        seen = []
+        progress = Stages(lambda *state: seen.append(state), 2)
+        for done, total in ((1, 3), (2, 3), (3, 3), (1, 2), (2, 2)):
+            progress(done, total)
+        self.assertEqual([done / total for done, total in seen], [1 / 6, 2 / 6, 3 / 6, 3 / 4, 1])
+
+    def test_more_stages_than_expected_are_shown_as_finished(self):
+        seen = []
+        progress = Stages(lambda *state: seen.append(state), 1)
+        for done, total in ((1, 2), (2, 2), (1, 3), (2, 3)):
+            progress(done, total)
+        self.assertEqual([done / total for done, total in seen], [0.5, 1, 1, 1])

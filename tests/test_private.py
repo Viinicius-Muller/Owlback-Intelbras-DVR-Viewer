@@ -21,9 +21,9 @@ from support import files_in, needs_ffmpeg, probe, read_all
 FOLDER = os.environ.get('OWLBACK_TEST_FOLDER', '')
 LIBRARY = FolderLibrary(FOLDER) if FOLDER else None
 OTHERS = [folder for folder in os.environ.get('OWLBACK_TEST_OTHERS', '').split(os.pathsep) if folder]
-CARDS = dhfs.find_cards()
+CARDS = [drive for drive in dhfs.find_cards() if dhfs.is_card(drive)]     # DHFS 4.1 only
 needs_recordings = unittest.skipUnless(FOLDER, 'OWLBACK_TEST_FOLDER is not set')
-needs_card = unittest.skipUnless(CARDS, 'no recorder card connected')
+needs_card = unittest.skipUnless(CARDS, 'no DHFS 4.1 card connected')
 MEGABYTE = 1 << 20
 
 

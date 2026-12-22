@@ -10,7 +10,6 @@
  "folder.readingCard": "Lendo o cartão…",
  "folder.cardName": "Cartão SD ({drive})",
  "folder.reading": "Lendo a pasta…",
- "folder.readingPercent": "Lendo a pasta: {percent}%",
  "folder.unreadable": "Não foi possível ler a pasta",
  "folder.pickRecordings": "Pasta com as gravações",
  "folder.pickDestination": "Onde salvar os vídeos",
@@ -83,8 +82,8 @@
  "sound.volume": "Volume",
  "sound.none": "Esta gravação não tem som",
  "sound.onlyNormalSpeed": "Som só na velocidade 1×",
- "sound.mute": "Desligar o som (tecla M)",
- "sound.unmute": "Ligar o som (tecla M)",
+ "sound.mute": "Volume (a tecla M desliga o som)",
+ "sound.unmute": "Volume (a tecla M liga o som)",
 
  "clip.start": "Marcar início",
  "clip.end": "Marcar fim",

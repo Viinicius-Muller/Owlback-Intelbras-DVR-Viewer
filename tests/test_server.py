@@ -123,7 +123,7 @@ class ServerTest(ServerTestCase):
     def test_window_counts_while_a_folder_is_being_read(self):
         reading, finish = threading.Event(), threading.Event()
 
-        def slow_scan(folder, progress):
+        def slow_scan(folder, progress, drive=None):
             reading.set()
             finish.wait(10)
             return FolderLibrary(folder)
@@ -142,7 +142,7 @@ class ServerTest(ServerTestCase):
     def test_scan_progress_and_stopping(self):
         states = []
 
-        def slow_scan(folder, progress):
+        def slow_scan(folder, progress, drive=None):
             progress(3, 10)
             states.append(self.get_json('/api/scan'))
             self.app.closing = True
