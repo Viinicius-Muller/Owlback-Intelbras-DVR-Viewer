@@ -70,7 +70,6 @@ Both card tests used the same 128 GB card, full of Intelbras recordings. These a
 | Intelbras SD card (DHFS 4.1) | Works, tested with one card |
 | MVD 3204 GW SD card (hidden `0001`, `0002`… files) | Works, tested with one card |
 | Intelbras `.264` files, also when renamed to `.dav` | Works, tested with 24 vehicles |
-| Numbered `.dav` files (`0001.dav`, `0002.dav`…), a copy of the recorder's disk | Works, tested with 8 vehicles |
 | H.265 video | Not played, but identified; it can be downloaded in the original format |
 
 ### What is on an MVD 3204 GW card
@@ -231,6 +230,7 @@ It goes to `dist\`. Pushing a tag such as `v1.0.0` builds it on GitHub and attac
 - [x] Collapsible sidebar
 - [x] Clearer instructions when ffmpeg is missing
 - [x] Windows installer, with no Python to install and ffmpeg included
+- [ ] Map tracker: show the vehicle's route on a map, from the location data that may be readable from the `.dav` files
 
 ## Suggestions
 

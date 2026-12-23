@@ -70,7 +70,6 @@ Os dois testes de cartão usaram o mesmo cartão de 128 GB, cheio de gravações
 | Cartão SD Intelbras (DHFS 4.1) | Funciona, testado com um cartão |
 | Cartão SD do MVD 3204 GW (arquivos ocultos `0001`, `0002`…) | Funciona, testado com um cartão |
 | Arquivos `.264` Intelbras, mesmo renomeados para `.dav` | Funcionam, testados com 24 veículos |
-| Arquivos `.dav` numerados (`0001.dav`, `0002.dav`…), cópia do disco do gravador | Funcionam, testados com 8 veículos |
 | Vídeo H.265 | Não é reproduzido, mas é identificado; pode ser baixado no formato original |
 
 ### O que há no cartão do MVD 3204 GW
@@ -229,6 +228,7 @@ Ele vai para `dist\`. Enviar uma tag como `v1.0.0` gera o instalador no GitHub e
 - [x] Barra lateral recolhível
 - [x] Instruções mais claras quando faltar o ffmpeg
 - [x] Instalador para Windows, sem instalar o Python e com o ffmpeg incluído
+- [ ] Rastreador no mapa: mostrar o trajeto do veículo num mapa, com os dados de localização que talvez possam ser lidos dos arquivos `.dav`
 
 ## Sugestões
 
